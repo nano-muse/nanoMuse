@@ -50,6 +50,7 @@ import { CODING_ACTIONS, CodingService, codingBrief, GATED_CODING_ACTIONS } from
 import { helloLlm, HubClient, HubError, type Caller, type HubDevice, type IncomingCall } from './hub.ts'
 import { ProfileStore, type Profile } from './profile.ts'
 import { DocsSync, type LocalDocsAdapter } from './docs-sync.ts'
+import type { RoomAccess } from './room-sync.ts'
 import { canonicalSyncId, isLoopbackUrl, ProviderSync, type LocalProviderEntry } from './provider-sync.ts'
 import { cloudOffFailure, relayFailure, transportFailure, type RelayRefusal } from './refusals.ts'
 import { Relay, RelayError, type Account, type Estimate, type Invite, type ProfileWrite, type RelayModel, type RelayProviderRecord, type SignIn } from './relay.ts'
@@ -3090,6 +3091,25 @@ export default class NanomuseCloud extends Service {
     return this.state.account ? 'account:' + this.state.account.id : 'local'
   }
 
+  /** Pin a local goal to its originating installation even when sharing is off. */
+  roomOwner(legacySession?: string): string {
+    const account = (legacySession && this.state.sync?.owners?.[legacySession]) || this.state.account?.id ||
+      (legacySession && this.state.sync?.accountId)
+    return account && this.state.deviceId
+      ? createHash('sha256').update(JSON.stringify([this.relay.origin, account, this.state.deviceId])).digest('hex') : ''
+  }
+
+  roomAccess(): RoomAccess | undefined {
+    const sync = this.sync, generation = sync?.roomGeneration, device = this.state.deviceId
+    if (!sync || !generation || !device || !this.state.account || this.changingAccount || this.state.accountTransition ||
+        sync.state.accountId !== this.state.account.id) return
+    return {
+      key: this.roomOwner(), accountId: this.state.account.id, device, generation: `${this.accountEpoch}:${generation}`,
+      request: request => sync.roomRequest(generation, request),
+      cid: sessionId => sync.owns(sessionId) ? sync.cidOf(sessionId) : undefined,
+    }
+  }
+
   private announcementScope(): string {
     if (this.changingAccount || this.state.accountTransition) return ''
     return createHash('sha256').update(JSON.stringify([this.relay.origin, this.state.account?.id ?? 'guest'])).digest('hex')
@@ -3470,7 +3490,7 @@ export default class NanomuseCloud extends Service {
 
   /** Step two: the code for the key; wires the provider and remembers the account. A friend's invite code counts for a new account. */
   verify(identifier: string, code: string, invite = ''): Promise<CloudStatus> {
-    return this.serialize(async () => this.adopt(await this.relay.verify(identifier.trim(), code, this.deviceName(), undefined, invite)))
+    return this.serialize(async () => this.adopt(await this.relay.verify(identifier.trim(), code, this.deviceName(), undefined, invite, this.state.deviceId)))
   }
 
   /** The account page's calls that only pass through: nothing of them is kept here. */
@@ -3495,7 +3515,7 @@ export default class NanomuseCloud extends Service {
 
   /** The other way in: the account's password instead of a code. */
   login(identifier: string, password: string): Promise<CloudStatus> {
-    return this.serialize(async () => this.adopt(await this.relay.login(identifier.trim(), password, this.deviceName())))
+    return this.serialize(async () => this.adopt(await this.relay.login(identifier.trim(), password, this.deviceName(), undefined, this.state.deviceId)))
   }
 
   /** Invalidate work before changing credentials, including a sync service injected mid-transition. */
@@ -3537,6 +3557,7 @@ export default class NanomuseCloud extends Service {
     await sync.accountChanged(accountId, false)
     if (epoch !== this.accountEpoch || this.sync !== sync || this.changingAccount || this.state.accountTransition) return
     sync.start()
+    this.broadcast()
   }
 
   private async createSyncedSession(ctx: Context, title: string, sessionId: string): Promise<string> {

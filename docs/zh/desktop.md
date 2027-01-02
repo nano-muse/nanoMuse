@@ -51,7 +51,18 @@ MCP 连接器支持 JSON 和服务器发送事件（SSE）格式的工具列表�
 
 打开动态设置里的「公开来源」，可以查看 nanoMuse 关注的账号、仓库、研究者、课题和网站。比如说起自己维护的仓库，它就能开始留意新 issue。在多条消息里提到同一个对象，会产生待确认的建议。支持 RSS 或 Atom 的网站也可以关注。每个来源都可以暂停或忽略。首次读取只记下起点。桌面端运行、每日准备和聊天跟进开启时，值得提醒的新条目可以直接出现在主要聊天里。研究者标识、检查频率和覆盖范围见[长期关注公开来源](app.md#长期关注公开来源)。
 
-如果希望在手机上也看到，先在两台设备上用同一个账号开启对话同步。电脑动态设置里的「将公开来源的更新同步到其他设备」默认开启，之前已关闭的保持关闭。之后完全依据公开资料生成的提醒可以随主要聊天同步到手机。旧提醒不会补传，依据私有来源生成的消息仍留在这台电脑上。
+要在手机的主要聊天里收到新提醒，先在两台设备上开启对话同步。动态设置里的「将公开来源的更新同步到其他设备」默认开启，之前已关闭的保持关闭。它只同步此后完全依据公开资料生成的聊天消息。动态有单独的同步开关。
+
+## 跨设备查看动态和目标 {#sharing-the-feed-and-goals}
+
+在各台设备上登录同一个账号，打开「设置 → 数据控制 → 在我的设备之间同步对话」。中继支持时，这里会多出两个开关，默认都关闭。
+
+- **「在所有设备上查看动态」**对整个账号生效。各设备只分享开启后新增的文字动态和已完成的后台任务结果，包括静默结果。以前的动态、准备好的草稿、文件和图片保留在原设备。桌面版按来源设备和日期展示收到的动态，不会发通知、发起对话或把内容交给模型。
+- **「共享这台电脑上的目标」**会分享已有和新增的目标标题、状态、步骤和计划提案。定时任务仍由这台电脑执行。如果只想查看其他设备分享的目标，不用打开这个开关。
+
+在「目标 → 其他设备上的目标」中展开一个目标，对照当前步骤和新计划，选择「通过新计划」或「保留原计划」。原设备下次同步时会核对计划和提案，两者都没变才会应用你的决定。审批计划不会启动任务，也不会给工具授权。
+
+「从所有设备删除」会连同原件一起删除这条动态。离线时的删除会等恢复连接后再同步。删除已同步的对话也会删除关联的动态。关闭动态同步只删除共享副本，关闭目标共享只撤下这台电脑分享的计划。关闭对话同步或删除已同步的数据，会清除这两类共享副本和尚未送达的审批结果，原件仍保留在各自的设备上。
 
 ## Windows 软件内更新 {#updating-on-windows}
 
@@ -118,7 +129,7 @@ Electron 外壳将 dsh Host 作为子进程启动，再把 harness 的网页应�
 - **自选视频形象**。智能体页的铅笔菜单和形象工作室中的「你自己的视频…」可以选择 MP4 或 MOV，最长 15 秒、最大 30 MB，支持 H.264；本机能解码时也支持 HEVC。Windows 和 macOS 有解码器，多数 Linux 构建没有，无法在预览播放的视频会被拒绝。视频先在圆形形象框中预览，再在所有状态下静音循环。它只保存在本机的 `$DSH_HOME/nanomuse/avatar/own-clip.mp4`，不会上传 nanoMuse Cloud。「默认形象」可移除，显示规则见 [avatar.md](avatar.md)。
 - **本机的手**。内置运行时通过 `nanomuse mcp` 的 stdio（标准输入输出）提供 `computer_screen`、`computer_act` 及审批。因此安装后即可询问「我屏幕上是什么？」或要求「打开设置把音量调小」。MCP 是连接外部工具的统一协议。实际鼠标、键盘、截图由应用的 `src/operator.ts` 实现，它基于 `@computer-use/nut-js` 移植 UI-TARS-desktop 操作器。运行时通过本机回环 HTTP 服务访问它，每次启动使用新 token（验证调用身份的令牌），环境变量为 `NANOMUSE_OPERATOR_URL` / `NANOMUSE_OPERATOR_TOKEN`，接口为 `GET /info`、`POST /screenshot`、`POST /execute`。各平台只有一套截图和指针坐标路径，无需 `xdotool`、`pyautogui`，坐标以模型看到的图片像素为准，见 [gui.md](gui.md#hands-on-the-computer-the-picture-is-the-unit)。运行时不是由本应用启动时，仍可使用自己的备用后端。`config.toml` 中启用的邮箱、日历、通讯录连接器也通过同一服务器提供，设置 → 连接器中有各自说明。
   电脑操作检查超时，或检查完成两秒后运行时仍未退出时，应用会请求系统停止该运行时及其子进程。
-- **功能页面与记忆**。这里所说的「房间」是聊天以外的动态、点子、目标、资源库页面，与手机版一致。Host 将数据保存在 `nanomuse/rooms.json`，智能体在隐藏会话中生成动态和点子，在各自会话中处理目标，目标自动执行使用 harness 日程插件。资源库作品保存在 `~/nanoMuse/Library`。插件创建的所有聊天，包括用户聊天、后台批处理和其他设备交来的任务，都以 `~/nanoMuse` 为工作区，不直接使用用户主目录。在 Windows 上，若整个用户目录作为工作区，沙箱临时根目录落在其中，会导致 `workspace-write` 命令无法执行，见 [#705](https://github.com/nano-muse/nanoMuse/issues/705)。关于你的记忆也会读入每段聊天，见 [desktop-muse.md](desktop-muse.md#rail-rooms)。
+- **功能页面与记忆**。这里所说的「房间」是聊天以外的动态、点子、目标、资源库页面，与手机版一致。Host 将本机数据保存在 `nanomuse/rooms.json`，智能体在隐藏会话中生成动态和点子，在各自会话中处理目标，目标自动执行使用 harness 日程插件。资源库作品保存在 `~/nanoMuse/Library`。插件创建的所有聊天，包括用户聊天、后台批处理和其他设备交来的任务，都以 `~/nanoMuse` 为工作区，不直接使用用户主目录。在 Windows 上，若整个用户目录作为工作区，沙箱临时根目录落在其中，会导致 `workspace-write` 命令无法执行，见 [#705](https://github.com/nano-muse/nanoMuse/issues/705)。关于你的记忆也会读入每段聊天，见 [desktop-muse.md](desktop-muse.md#rail-rooms)。
 - **Reach**。本机通过 [hub](hub.md) 出现在账号设备列表。`devices`、`device_screen`、`device_shell`、`device_files`、`device_open`、`device_notify`、`delegate` 可访问手机和其他电脑。手机发来的 `delegate` 在本机创建「来自 <device>」dsh 会话，审批传回手机；请求方启用 `stream` 时，回复会随模型生成逐段返回。如果该会话此前被归档，新任务会像用户重新打开并输入一样恢复会话。`shell`、`files`、`open`、`screen` 等远程控制受开关管理。
 - **编程助手**。设置 → 编程助手先列出本机 Cursor、Codex、Claude Code、DeepSeek Harness 的聊天，再列出账号下其他电脑。记录从磁盘读取，发送消息会启动助手自己的 CLI（命令行程序），实时显示文字及工具调用，点击「停止」结束。跨设备通过本机也声明支持的 `coding.*` hub 动作完成。设备卡片的「编程助手」标签可打开那台电脑的页面，见 [coding-agents.md](coding-agents.md)。
 - **网络**。设置 → nanoMuse Cloud → 网络可配置应用对外请求的统一代理，支持 `http://host:port`、`https://`、`socks5://`、`socks5h://`，可包含 `user:pass@`，显示时会隐藏凭据。dsh Host 的自有 key 请求、ChatGPT 登录、列出模型、工具读取网页、连接器、更新检查及手的运行时都使用它，`nanomuse mcp` 会继承相同变量。nanoMuse Cloud 的中继、hub WebSocket（持续双向通信连接）、同步及本机回环不走代理。外壳将代理与登录启动选项保存在 `desktop.json`，因为地址可能含密码，权限为 0600。启动 Host 时会设置 `HTTP_PROXY`、`HTTPS_PROXY`、SOCKS 所需的 `ALL_PROXY`，以及含 `localhost,127.0.0.1,::1`、`cloud.nanomuse.cn` 和受信任启动参数 `NANOMUSE_CLOUD_URL` 所指定中继的 `NO_PROXY`，再设置 `NODE_USE_ENV_PROXY=1` 让 Node 的 fetch 使用这些变量。因此需要重启生效。该行的「立即重启」只重启 Host，窗口保持打开；如有回复、屏幕操作、远程任务或审批，会像退出时一样先询问。自建中继需在启动外壳时设置 `NANOMUSE_CLOUD_URL`，才能加入 `NO_PROXY`，插件也读取这个变量。手机的服务商表单、网页自有 key 表单及运行时的 `[llm] proxy` 提供对应设置，见 [own-key.md](own-key.md#when-the-provider-cannot-be-reached)。
@@ -228,7 +239,9 @@ Windows 上的编程助手 `.cmd` 启动脚本需要采用受支持的 npm 格�
 
 应用的 dsh 数据主目录为 `~/.nanomuse/desktop`，可用 `NANOMUSE_DESKTOP_HOME` 改位置。这里包含 `profiles/nanomuse` 下的 profile、插件列表和用户的 `cordis.patch.yml`，设置和登录流程会在其中写入 *nanoMuse Cloud* 服务商；还有保存账号 key 的 dsh 凭据库、会话、外壳及 Host 的 `desktop.log`，以及记录上次回环端口的 `port`。下次启动先尝试该端口，再尝试 38421，最后选择任意空闲端口，使窗口 origin 及浏览器按该来源保存的数据尽量保持不变。0.1.28 至 0.1.29 的 nanoMuse Harness 主目录 `~/.nanomuse/harness` 会迁入一次。`NANOMUSE_CLOUD_URL` 可更换账号中继，`NANOMUSE_PY` 可更换手的运行时。CLI 自身的 `~/.dsh` 不受影响。
 
-主目录下权限为 0600 的 `nanomuse/hands.json` 保存设置 → 模型解析出的手的服务商、模型、base URL 和 key，与插件交给运行时的 `NANOMUSE_GUI_*` 环境变量相同。从 0.1.41 起，手的 MCP 客户端由 `dsh-nanomuse/hands-tools` 插件挂载，取代固定预设配置。修改「操作屏幕」后，会先等正在执行的调用完成，再释放客户端，用新环境重启 `nanomuse mcp`，无需重启应用。未配置时删除该文件。`nanomuse/rooms.json` 保存动态、目标及其步骤和进度、尝试过的点子、资源库索引及记忆。
+主目录下权限为 0600 的 `nanomuse/hands.json` 保存设置 → 模型解析出的手的服务商、模型、base URL 和 key，与插件交给运行时的 `NANOMUSE_GUI_*` 环境变量相同。从 0.1.41 起，手的 MCP 客户端由 `dsh-nanomuse/hands-tools` 插件挂载，取代固定预设配置。修改「操作屏幕」后，会先等正在执行的调用完成，再释放客户端，用新环境重启 `nanomuse mcp`，无需重启应用。未配置时删除该文件。
+
+`nanomuse/rooms.json` 保存本机的动态、目标及其步骤、提案和进度、尝试过的点子、资源库索引、记忆、共享设置和待同步的动态删除记录。桌面版只在当前账号登录期间把其他设备分享的动态和计划保存在内存中。
 
 Windows 上，设置 → 电脑操作中的检查支持通过可识别的 Node `.cmd` 脚本启动运行时，包括受支持的 npm 格式。任意批处理程序，包括直接调用 Python 的包装脚本，都会被拒绝；请使用运行时的可执行文件，或受支持的 Node 启动脚本。
 

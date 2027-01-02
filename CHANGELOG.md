@@ -70,6 +70,8 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Desktop
 
+- Added optional Feed sharing for new posts and quiet results, grouped by device and day. For #1170.
+- Added the option to share this computer’s goals and review proposed plans on another device. Only the original device applies a decision. For #593.
 - Fixed a failed side chat deletion silently archiving the chat. The chat list and archive now show deletion errors and explain that local session files stay on the computer. For #831.
 - Fixed Task Records reopening a chat after Android synced the removal of all its messages. New messages in that chat now start with a clean history on the computer. For #832.
 - Added one retry when the desktop window could not reach its local service. Persistent failures now explain what to check, and startup diagnostics hide the launch token. For #1195.

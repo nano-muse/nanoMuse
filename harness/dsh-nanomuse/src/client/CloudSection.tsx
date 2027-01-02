@@ -15,7 +15,7 @@ import { DATA_SECTION, DEVICES_PANEL } from './panels.ts'
 import { DataRows } from './Memory.tsx'
 import { NetworkRows } from './Network.tsx'
 import { OwnKeyPanel } from './OwnKey.tsx'
-import { useRooms } from './rooms.ts'
+import { roomsCall, useRooms } from './rooms.ts'
 import { SignIn } from './SignIn.tsx'
 
 type Phase = 'loading' | 'signedOut' | 'signedIn'
@@ -49,6 +49,8 @@ export interface SyncView {
  * syncing the main conversation.
  */
 export function SyncControls({ t }: { t: Translate }): ReactNode {
+  const rooms = useRooms()
+  const sharing = rooms.streaming ? rooms.sharing : undefined
   const [view, setView] = useState<SyncView | undefined>()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | undefined>()
@@ -72,7 +74,7 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     }
   }
   const counts = view?.relay?.counts ?? { conversations: 0, messages: 0 }
-  const stored = counts.conversations > 0 || counts.messages > 0
+  const stored = counts.conversations > 0 || counts.messages > 0 || sharing?.feed?.on || sharing?.goals?.on || !!sharing?.goals?.count
   const flip = (on: boolean) => {
     if (!on && stored && !window.confirm(t('syncOffConfirm'))) return
     void run(() => call<SyncView>('sync/state', { enabled: on }))
@@ -82,6 +84,26 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
   }
   const flipSide = (on: boolean) => {
     void run(() => call<SyncView>('sync/state', { sideChats: on }))
+  }
+  const roomSwitch = (channel: 'feed' | 'goals') => {
+    const info = sharing?.[channel]
+    if (!info || !sharing || !view?.enabled) return null
+    const label = t(channel === 'feed' ? 'syncFeed' : 'syncGoals')
+    const flip = (enabled: boolean) => {
+      if (!enabled && channel === 'feed' && !window.confirm(t('syncFeedOff'))) return
+      setBusy(true)
+      setNotice(undefined)
+      setError(undefined)
+      roomsCall('sharing/toggle', { scope: sharing.scope, channel, epoch: info.epoch, enabled })
+        .catch(() => setError(t('roomSyncError')))
+        .finally(() => setBusy(false))
+    }
+    return h('div', { style: { marginTop: 8 } },
+      h('div', { style: { ...row, justifyContent: 'space-between' } },
+        h('span', null, label),
+        h(Switch, { checked: info.on, onChange: flip, disabled: busy || (channel === 'goals' && info.pending), label })),
+      h('div', { style: muted }, t(channel === 'feed' ? 'syncFeedWhy' : 'syncGoalsWhy')),
+      info.pending ? h('div', { style: muted, role: 'status' }, t('roomDeletePending')) : null)
   }
   const wipe = () => {
     if (!window.confirm(t('syncDeleteConfirm'))) return
@@ -100,6 +122,8 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
       h('span', null, t('syncSide')),
       h(Switch, { checked: view?.sideChats !== false, onChange: flipSide, disabled: busy || !view || view.enabled !== true, label: t('syncSide') })),
     h('div', { style: muted }, t('syncSideWhy')),
+    roomSwitch('feed'),
+    roomSwitch('goals'),
     stored ? h('div', { style: { marginTop: 6 } }, h(Button, { variant: 'outline', size: 'sm', disabled: busy, onClick: wipe }, t('syncDelete'))) : null,
     notice ? h('div', { style: muted }, notice) : null,
     error ? h('div', { style: errorStyle }, error) : null)

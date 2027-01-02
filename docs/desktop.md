@@ -90,7 +90,18 @@ If the desktop host exits after startup, the app tries to restart it once. After
 
 In Feed settings, *Public sources* lists accounts, projects, researchers, topics and websites nanoMuse can check for you. For example, mentioning a repository you maintain can start a watch for issues there. Repeated references can suggest a source for confirmation. A site can advertise its own RSS or Atom feed. You can follow, pause or dismiss individual sources. The first read establishes a baseline. With desktop running, daily preparation and chat check-ins enabled, a relevant new item can start a conversation in your main chat. Read the [source coverage](app.md#following-public-sources-over-time) for the research identifiers, polling intervals and limits.
 
-To also see these updates on your phone, turn on conversation sync for both devices. Sharing public updates is on by default in this computer’s Feed settings, unless you previously turned it off. Future messages based only on public evidence can then appear in the main chat of the same account. Older updates are not copied, and messages based on private sources stay on this computer.
+To see new public updates in your main chat on your phone, turn on conversation sync for both devices. **Sync public source updates to my other devices** in Feed settings is on by default unless you turned it off. It applies only to new chat messages based entirely on public sources. Sharing Feed entries has a separate switch.
+
+## Sharing the Feed and goals
+
+Sign in to the same account on each device and turn on **Settings → Data controls → Sync conversations between my devices**. A compatible relay adds two switches here. Both start off.
+
+- **Show the Feed on all my devices** applies to the whole account. Each device shares only new text posts and finished background results, including quiet ones. Older posts, prepared drafts, files and images stay on the original device. The desktop groups incoming entries by device and day. They do not start a chat, notify you or go into a model prompt.
+- **Share this computer’s goals** shares existing and new goal titles, status, steps and proposed plans. The computer still runs its own schedules. Leave this switch off if you only want to see goals shared by other devices.
+
+In **Goals → Goals on other devices**, open a goal to compare its current steps with the proposed plan. Choose **Accept new plan** or **Keep current plan**. The original device applies your decision when it next syncs, only if the plan and proposal still match. This does not start a task or grant tool permissions.
+
+**Delete on all devices** removes a shared Feed entry, including the original. An offline deletion waits for the connection to return. Deleting a synced chat also removes entries linked to it. Turning off Feed sharing removes only the shared copies. Turning off goal sharing removes this computer’s shared plans. Turning off conversation sync or deleting synced data clears both sets of shared copies and pending decisions. Local originals stay on their devices.
 
 ## Updating on Windows
 
@@ -255,7 +266,7 @@ speaking as nanoMuse through the `nanomuse` preset, with:
   check finishes, the app asks the system to stop the runtime and its child processes.
   The connectors the runtime's `config.toml` turns on (mailbox, calendar, address book)
   arrive over the same server, and Settings → Connectors shows how to set each one up;
-- **the rooms**: Feed, Ideas, Goals and Library as the phone has them, kept by the host in
+- **the rooms**: local Feed, Ideas, Goals and Library entries, kept by the host in
   `nanomuse/rooms.json` and written by the agent in hidden chats (feed and ideas) or
   chats of their own (goals, with the harness's schedule plugin for their automations;
   Library creations under `~/nanoMuse/Library`; every chat the plugin opens, for the person,
@@ -519,8 +530,9 @@ MCP client is mounted by the plugin itself (`dsh-nanomuse/hands-tools`) rather t
 fixed preset row: a change under *Operating the screen* disposes the client and starts
 `nanomuse mcp` again with the new environment, so it takes effect without a restart (a
 hands call in flight finishes first). The file is removed when nothing is configured;
-`nanomuse/rooms.json` keeps the rooms (feed, goals with their steps and progress, which
-ideas were tried, the library index, memory).
+`nanomuse/rooms.json` keeps local posts, goals with their steps, proposals and progress,
+which ideas were tried, the library index, memory, sharing settings and pending Feed deletions.
+The desktop keeps other devices’ shared posts and plans in memory for the current account.
 
 On Windows, the Computer use checks in Settings can start a runtime through a recognized Node `.cmd` launcher, including the supported npm form. Arbitrary batch programs, including wrappers that invoke Python directly, are refused; use the runtime executable or a supported Node launcher.
 

@@ -12,12 +12,26 @@ import { IconComment, IconCopy, IconFeed, IconHeart, IconRefresh, IconSliders } 
 import { PublicWatchSettings } from './PublicWatchSettings.tsx'
 import { FEED_PANEL } from './panels.ts'
 import { setPrefs, usePrefs } from './prefs.ts'
-import { markFeedSeen, nav, roomsCall, useRooms, type FeedPost, type FeedRoutine } from './rooms.ts'
-import { ago, Empty, Markdown, MoreButton, RoomToggle, Sheet } from './ui.tsx'
+import type { SharedPost } from '../room-sync.ts'
+import { markFeedSeen, nav, roomsCall, useRooms, useSharedRows, type FeedPost, type FeedRoutine } from './rooms.ts'
+import { ago, dayLabel, Empty, Markdown, MoreButton, RoomToggle, Sheet } from './ui.tsx'
+
+/** A daily batch belongs to a device id, even if two devices have the same name. */
+export function groupSharedPosts(posts: SharedPost[]): Map<string, SharedPost[]> {
+  const groups = new Map<string, SharedPost[]>()
+  for (const post of [...posts].sort((a, b) => b.created_at - a.created_at)) {
+    const key = `${post.device}/${new Date(post.created_at * 1000).toDateString()}`
+    const group = groups.get(key)
+    if (group) group.push(post)
+    else groups.set(key, [post])
+  }
+  return groups
+}
 
 export function makeFeedPanel(t: Translate) {
   return function FeedPanel(): ReactNode {
     const rooms = useRooms()
+    const remote = useSharedRows(rooms, 'feed')
     const prefs = usePrefs()
     const [quiet, setQuiet] = useState(false)
     const [settings, setSettings] = useState(false)
@@ -57,6 +71,30 @@ export function makeFeedPanel(t: Translate) {
       // the chat opens beside the feed, the post's words already in it (Muse's 讨论)
       roomsCall<{ sessionId: string }>('feed/discuss', { id: post.id }).then(({ sessionId }) => { nav.split(FEED_PANEL); nav.openSession(sessionId) }).catch(fail)
     }
+    const remove = (post: SharedPost) => {
+      if (!window.confirm(t('feedRemoveEverywhere'))) return
+      roomsCall('sharing/remove', { scope: rooms.sharing?.scope, epoch: rooms.sharing?.feed?.epoch, device: post.device, id: post.id })
+        .catch(() => setError(t('roomSyncError')))
+    }
+    const timeline = displayPosts.map(post => ({ at: post === reminder ? Infinity : post.at,
+      node: h(PostCard, { key: post.id, t, post, lang: rooms.lang, onDiscuss: () => discuss(post), onFail: fail }) as ReactNode }))
+    for (const [key, batch] of groupSharedPosts(remote)) {
+      const first = batch[0]!
+      const at = first.created_at * 1000
+      const heading = `${t('roomFrom', { device: first.device_name || first.device })} · ${dayLabel(t, at, rooms.lang)}`
+      timeline.push({ at, node: h('section', { key, 'aria-label': heading, className: 'nm-shared' },
+        h('h2', { className: 'nm-room-h2' }, heading),
+        batch.map(post => h('article', { key: post.id, className: 'nm-post' },
+          h('div', { className: 'nm-post-main' },
+            h('div', { className: 'nm-post-head' },
+              h('h3', { className: 'nm-post-title' }, post.title || t('railFeed')),
+              h('time', { className: 'nm-post-when', dateTime: new Date(post.created_at * 1000).toISOString() },
+                new Date(post.created_at * 1000).toLocaleTimeString(rooms.lang || undefined, { hour: '2-digit', minute: '2-digit' }))),
+            h('div', { className: 'nm-post-body', style: { whiteSpace: 'pre-wrap' } }, post.text),
+            h('div', { className: 'nm-post-actions' },
+              h('button', { type: 'button', className: 'nm-post-action', onClick: () => remove(post),
+                'aria-label': `${t('feedRemoveShared')}: ${post.title || heading}` }, t('feedRemoveShared'))))))) })
+    }
 
     return h('div', { className: 'nm-room' },
       h('div', { className: 'nm-room-top', 'data-window-drag': true }),
@@ -80,7 +118,8 @@ export function makeFeedPanel(t: Translate) {
                   h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', onClick: () => setSettings(true) }, t('feedIntroEdit')),
                   h('button', { type: 'button', className: 'nm-pill nm-pill-sm', onClick: () => setPrefs({ feedIntroSeen: true }) }, t('feedIntroGotIt'))))
             : null,
-          posts.length === 0
+          rooms.sharing?.feed?.pending ? h('p', { role: 'status', className: 'nm-sheet-fine' }, t('roomDeletePending')) : null,
+          timeline.length === 0
             ? h(Empty, { icon: h(IconFeed, { size: 28 }), text: rooms.busy.feed ? t('feedWriting') : t('feedEmptyTitle') },
                 h('p', { className: 'nm-empty-sub' }, !routine.on ? t('feedPaused') : rooms.ready ? t('feedEmptyBody', { time: routine.time }) : t('feedRoutineNeedsModel')),
                 rooms.ready
@@ -91,7 +130,7 @@ export function makeFeedPanel(t: Translate) {
                 rooms.ready && !rooms.busy.feed && rooms.feed.instructions.trim()
                   ? h('button', { type: 'button', className: 'nm-pill nm-pill-sm', onClick: () => write('write', rooms.feed.instructions).catch(fail) }, t('feedWriteNow')) : null,
                 rooms.ready && !rooms.busy.feed ? h('button', { type: 'button', className: 'nm-pill nm-pill-ghost nm-pill-sm', onClick: prepare }, t('feedPrepare')) : null)
-            : displayPosts.map((post) => h(PostCard, { key: post.id, t, post, lang: rooms.lang, onDiscuss: () => discuss(post), onFail: fail })))),
+            : timeline.sort((a, b) => b.at - a.at).map(item => item.node))),
       settings ? h(FeedSettings, { key: routine.checkInScope, t, instructions: rooms.feed.instructions, routine, busy: rooms.busy.feed, ready: rooms.ready, onClose: () => setSettings(false), onWrite: write }) : null)
   }
 }
@@ -100,7 +139,10 @@ function PostCard({ t, post, lang, onDiscuss, onFail }: { t: Translate; post: Fe
   const [hideImage, setHideImage] = useState(false)
   const [copied, setCopied] = useState(false)
   const like = () => { roomsCall('feed/like', { id: post.id, on: !post.liked }).catch(onFail) }
-  const remove = () => { roomsCall('feed/delete', { id: post.id }).catch(onFail) }
+  const remove = () => {
+    if (post.synced && !window.confirm(t('feedRemoveEverywhere'))) return
+    roomsCall('feed/delete', { id: post.id }).catch(onFail)
+  }
   const discussLabel = t(post.goalId || post.preparation ? 'goalOpenChat' : 'feedDiscuss')
   const follow = () => { onDiscuss() }
   return h('article', { className: 'nm-post' },
@@ -114,7 +156,7 @@ function PostCard({ t, post, lang, onDiscuss, onFail }: { t: Translate; post: Fe
           ...(post.prompt ? [{ id: 'follow', label: t('feedFollowUp'), onSelect: follow }] : []),
           'sep',
           ...(post.goalId ? [{ id: 'mute', label: t('goalFeedMute'), onSelect: () => { roomsCall('goals/update', { id: post.goalId, feedMuted: true }).catch(onFail) } }] : []),
-          { id: 'delete', label: t('feedRemove'), danger: true, onSelect: remove },
+          { id: 'delete', label: t(post.synced ? 'feedRemoveShared' : 'feedRemove'), danger: true, onSelect: remove },
         ] })),
       post.preparation
         ? h('div', { className: 'nm-post-body' },

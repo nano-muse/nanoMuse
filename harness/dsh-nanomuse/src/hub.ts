@@ -179,6 +179,7 @@ export class HubClient {
     docs: new Set<(rev: number, names: string[], device: string) => void>(),
     providers: new Set<(rev: number, ids: string[], device: string, enabled?: boolean) => void>(),
     sync: new Set<(cursor: number, device: string) => void>(),
+    rooms: new Set<(channel: 'feed' | 'goals') => void>(),
     working: new Set<(frame: HubWorking) => void>(),
     unauthorized: new Set<Listener>(),
   }
@@ -266,6 +267,12 @@ export class HubClient {
   onSync(listener: (cursor: number, device: string) => void): () => void {
     this.listeners.sync.add(listener)
     return () => this.listeners.sync.delete(listener)
+  }
+
+  /** Room cursors are independent of the conversation cursor. */
+  onRoomSync(listener: (channel: 'feed' | 'goals') => void): () => void {
+    this.listeners.rooms.add(listener)
+    return () => this.listeners.rooms.delete(listener)
   }
 
   /** Another device started or finished a turn on a synced conversation (contract C9). */
@@ -532,6 +539,7 @@ export class HubClient {
       }
       case 'sync':
         if (frame.what === 'conversations') for (const listener of this.listeners.sync) listener(Number(frame.cursor ?? 0), String(frame.from ?? ''))
+        if (frame.what === 'feed' || frame.what === 'goals') for (const listener of this.listeners.rooms) listener(frame.what)
         return
       case 'working': {
         const working: HubWorking = { cid: String(frame.cid ?? ''), from: String(frame.from ?? ''), device_name: String(frame.device_name ?? ''), working: frame.working === true, at: Number(frame.at ?? 0) }

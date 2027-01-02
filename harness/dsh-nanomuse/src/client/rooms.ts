@@ -5,10 +5,12 @@
  * account), and the calls the rooms make. Types mirror `src/rooms.ts`.
  */
 import type { Preparation } from '../feed-preparation.ts'
-import { useSyncExternalStore } from 'react'
+import type { Proposal, SharedGoal, SharedPost, SharingView } from '../room-sync.ts'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 export interface FeedPost {
   id: string
+  synced?: boolean
   at: number
   title: string
   body: string
@@ -63,6 +65,7 @@ export type GoalStatus = 'tracking' | 'done' | 'paused'
 
 export interface Goal {
   id: string
+  proposal?: Proposal
   title: string
   description: string
   category: Category
@@ -192,6 +195,7 @@ export const NUDGES_INITIAL: Nudges = {
 }
 
 export interface Rooms {
+  sharing?: SharingView | undefined
   checkIns: Array<{ id: string; sessionId: string; at: number; unread: boolean }>
   lang: string
   feed: { instructions: string; generatedAt: number; lastTry: number; posts: FeedPost[]; routine: FeedRoutine }
@@ -294,7 +298,7 @@ function open(): void {
     try {
       const data = JSON.parse(event.data) as Omit<Rooms, 'streaming'>
       // an older host sends no first run, nudges, routine or batches: the defaults stand in
-      publish({ ...snapshot, ...data, checkIns: data.checkIns ?? [], feed: { ...INITIAL.feed, ...data.feed, routine: data.feed?.routine ?? INITIAL.feed.routine }, firstRun: data.firstRun ?? FIRST_RUN_INITIAL, nudges: data.nudges ?? NUDGES_INITIAL, batches: data.batches ?? [], streaming: true })
+      publish({ ...snapshot, ...data, sharing: data.sharing, checkIns: data.checkIns ?? [], feed: { ...INITIAL.feed, ...data.feed, routine: data.feed?.routine ?? INITIAL.feed.routine }, firstRun: data.firstRun ?? FIRST_RUN_INITIAL, nudges: data.nudges ?? NUDGES_INITIAL, batches: data.batches ?? [], streaming: true })
       // The host writes the rooms in the person's language; tell it once which that is.
       if (!langSent && typeof navigator !== 'undefined' && navigator.language && data.lang !== navigator.language) {
         langSent = true
@@ -351,6 +355,27 @@ export function peekRooms(): Rooms {
 /** The rooms' state; the stream opens with the first subscriber. */
 export function useRooms(): Rooms {
   return useSyncExternalStore(subscribeRooms, getSnapshot, getSnapshot)
+}
+
+/** Only the visible room needs the other devices' text. Never reuse an old account's result. */
+export function useSharedRows(rooms: Rooms, channel: 'feed'): SharedPost[]
+export function useSharedRows(rooms: Rooms, channel: 'goals'): SharedGoal[]
+export function useSharedRows(rooms: Rooms, channel: 'feed' | 'goals'): SharedPost[] | SharedGoal[] {
+  const sharing = rooms.streaming ? rooms.sharing : undefined
+  const meta = sharing?.[channel]
+  const scope = meta && (channel === 'goals' || meta.on) ? sharing?.scope : undefined
+  const key = `${scope}:${channel}:${meta?.epoch}:${meta?.rev}`
+  const [result, setResult] = useState<{ key: string; rows: SharedPost[] | SharedGoal[] }>()
+  useEffect(() => {
+    let active = true
+    if (scope) {
+      roomsCall<SharedPost[] | SharedGoal[]>(`sharing/${channel}`, { scope })
+        .then(rows => { if (active && Array.isArray(rows)) setResult({ key, rows }) })
+        .catch(() => { if (active) setResult(undefined) })
+    } else setResult(undefined)
+    return () => { active = false }
+  }, [channel, key, scope])
+  return scope && result?.key === key ? result.rows : []
 }
 
 /** The Feed is open: its posts count as seen. */

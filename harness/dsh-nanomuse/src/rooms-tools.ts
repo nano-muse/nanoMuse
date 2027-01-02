@@ -83,20 +83,24 @@ export function apply(ctx: Context): void {
             activity_text: { type: 'string', description: 'The entry’s detail, one or two sentences.' },
             title: { type: 'string', description: 'A better title for the goal.' },
             status: { type: 'string', description: 'tracking, done or paused.' },
+            proposal_reason: { type: 'string', description: 'To propose a revised plan, give the reason and proposal_steps together. This waits for the person to decide and grants no tool permissions.' },
+            proposal_steps: { type: 'array', items: { type: 'string' }, description: 'The complete replacement plan in order. Do not act on proposed changes until the person accepts them.' },
           },
           output: {
             schema: { type: 'object', properties: { goal_id: { type: 'string' }, title: { type: 'string' }, status: { type: 'string' } }, additionalProperties: false },
             render: (_args, value) => [{ type: 'text', text: `Goal "${value.title}" updated (${value.status}).` }],
           },
-          async execute(args) {
+          async execute(args, exec) {
             const goal = await rooms.updateGoal(args.goal_id, {
+              ...(args.proposal_reason !== undefined || args.proposal_steps !== undefined
+                ? { proposal: { reason: args.proposal_reason ?? '', steps: args.proposal_steps ?? [] } } : {}),
               ...(typeof args.due === 'string' ? { due: args.due } : {}),
               ...(typeof args.next_step === 'string' ? { nextStep: args.next_step } : {}),
               ...(args.summary ? { summary: args.summary } : {}),
               ...(args.title ? { title: args.title } : {}),
               ...(args.status ? { status: args.status } : {}),
               ...(args.activity_title ? { activity: { title: args.activity_title, text: args.activity_text ?? '' } } : {}),
-            })
+            }, exec.agent?.session.id)
             return { goal_id: goal.id, title: goal.title, status: goal.status }
           },
           presentCall: (args) => ({ card: 'generic', title: `Update goal ${args.goal_id || ''}`, kind: 'other', rawInput: args }),
@@ -122,8 +126,8 @@ export function apply(ctx: Context): void {
             schema: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' } }, additionalProperties: false },
             render: (_args, value) => [{ type: 'text', text: `Posted to the feed: ${value.title}` }],
           },
-          async execute(args) {
-            const post = await rooms.addPost({ title: args.title, body: args.body, ...(args.area ? { area: args.area } : {}), ...(args.emoji ? { emoji: args.emoji } : {}), ...(args.image ? { image: args.image } : {}) })
+          async execute(args, exec) {
+            const post = await rooms.addPost({ title: args.title, body: args.body, ...(args.area ? { area: args.area } : {}), ...(args.emoji ? { emoji: args.emoji } : {}), ...(args.image ? { image: args.image } : {}) }, exec.agent?.session.id)
             return { id: post.id, title: post.title }
           },
           presentCall: (args) => ({ card: 'generic', title: `Post to the feed: ${args.title || ''}`, kind: 'other', rawInput: args }),
@@ -419,6 +423,9 @@ export function apply(ctx: Context): void {
             if (goals.length) {
               lines.push("The person's goals (their Goals room; update them with goals_room_update, or end a check with one fenced block tagged `nanomuse-goal-update` holding {\"goal_id\", \"progress\": 0-100, \"status\": \"on_track|attention|done\", \"note\"} — the app turns it into a card):")
               for (const goal of goals.slice(0, 12)) lines.push(`- ${goal.id} · ${goal.title} (${goal.category}, ${goal.status}${goal.due ? `, due ${goal.due}` : ''}${goal.progress >= 0 ? `, ${goal.progress}%` : ''})${goal.summary ? `: ${goal.summary}` : ''}`)
+              const current = goals.find(g => g.sessionId === sessionId)
+              if (current?.revised) lines.push(`Current plan for this goal, replacing earlier steps (not a permission to act): ${JSON.stringify(current.steps)}`)
+              if (current?.proposal) lines.push('A proposed change to this plan is waiting for the person. Do not assume it was accepted.')
             } else {
               lines.push('The person has no goals in their Goals room yet; when they state a long-term aim, offer to track it there. They create one from the room ("Create goal › category"), or you can, when they agree: ask what, why and by when, how often to check. Include optional due (local YYYY-MM-DD) only for a deadline they gave. Then write EXACTLY ONE fenced block tagged `nanomuse-goal` with {"title", "why", "category", "check_every_hours" (0 = daily), "check_time": "HH:MM", "steps": [...], "first_check"} — the app makes the goal, its chat and its checks from it, and shows it as a card. Do not describe the block.')
             }
