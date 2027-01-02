@@ -202,7 +202,8 @@ final class NanoMuseActivitySync: ObservableObject {
 
     private func toggleFeed(_ value: Bool, _ ticket: Ticket) async throws {
         guard valid(ticket) else { return }
-        let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/feed", body: ["device": ticket.device, "enabled": value], token: ticket.token)
+        let body = try ledger.feed.toggleRequest(from: ticket.device, enabled: value)
+        let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/feed", body: body, token: ticket.token)
         guard valid(ticket) else { return }
         let snapshot = try Ledger.Snapshot.decode(reply, account: ticket.account)
         guard snapshot.enabled == value, !snapshot.unchanged else { throw Ledger.SyncError.incomplete }
@@ -333,11 +334,14 @@ final class NanoMuseActivitySync: ObservableObject {
             guard !SessionLockStore.shared.appIsLocked else { return }
             rows = try NanoMuseGoalStore.shared.shareableGoals()
         }
-        guard try ledger.goals.needsUpload(rows, device: ticket.device) else { return }
-        let goals = try JSONSerialization.jsonObject(with: JSONEncoder().encode(rows))
-        let body = ["device": ticket.device, "epoch": epoch, "goals": goals] as [String: Any]
-        _ = try await NanoMuseCloud.call("PUT", "/v1/sync/goals", body: body, token: ticket.token)
+        guard let body = try ledger.goals.replacement(rows, device: ticket.device) else { return }
+        let reply = try await NanoMuseCloud.call("PUT", "/v1/sync/goals", body: body, token: ticket.token)
         guard valid(ticket), ledger.goals.epoch == epoch else { return }
+        if ledger.goals.withdrawing {
+            guard let before = ledger.goals.cursor, let after = reply["cursor"] as? Int, after > before else {
+                throw Ledger.SyncError.incomplete
+            }
+        }
         ledger.goals.withdrawing = false
         save()
         try await fetch(.goals, ticket)

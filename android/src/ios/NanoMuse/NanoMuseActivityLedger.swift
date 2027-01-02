@@ -128,6 +128,11 @@ struct NanoMuseActivityLedger: Codable {
         var pendingLocalDeletes = Set<String>()
         var sharing: Bool { enabled && !stopping }
 
+        func toggleRequest(from device: String, enabled: Bool) throws -> [String: Any] {
+            guard let epoch else { throw SyncError.stale }
+            return ["device": device, "epoch": epoch, "enabled": enabled]
+        }
+
         mutating func remove(_ source: Source, localDevice: String) {
             if source.device == localDevice { uploads.removeAll { $0.id == source.id } }
             removals.insert(source)
@@ -187,14 +192,20 @@ struct NanoMuseActivityLedger: Codable {
             rows = enabled ? goals : []
         }
 
-        func needsUpload(_ local: [Goal.Summary], device: String) throws -> Bool {
+        /// Only replace the exact snapshot we read. An empty withdrawal must also advance
+        /// the relay cursor, so an upload still in flight cannot restore the old goals.
+        func replacement(_ local: [Goal.Summary], device: String) throws -> [String: Any]? {
+            guard enabled, sharing || withdrawing else { return nil }
+            guard let epoch, let cursor, !withdrawing || local.isEmpty else { throw SyncError.stale }
             guard local.count <= 200, Set(local.map(\.id)).count == local.count,
                   local.allSatisfy({ !$0.title.isEmpty && $0.title.unicodeScalars.count <= 1024 && $0.steps.count <= 100 &&
                       $0.steps.allSatisfy { !$0.title.isEmpty && $0.title.unicodeScalars.count <= 1024 }
                   }) else { throw SyncError.incomplete }
             let owned = rows.filter { $0.device == device }
             guard !owned.contains(where: { $0.proposal != nil }) else { throw SyncError.stale }
-            return withdrawing || (sharing && owned.map(\.summary).sorted { $0.id < $1.id } != local.sorted { $0.id < $1.id })
+            if !withdrawing, owned.map(\.summary).sorted(by: { $0.id < $1.id }) == local.sorted(by: { $0.id < $1.id }) { return nil }
+            let goals = try JSONSerialization.jsonObject(with: JSONEncoder().encode(local))
+            return ["device": device, "epoch": epoch, "cursor": cursor, "goals": goals]
         }
     }
 

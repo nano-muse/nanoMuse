@@ -113,7 +113,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### iOS
 
-- Added optional text Feed sharing and goal sharing on iPhone. A proposal notification opens the exact plan for review, and the original device applies the decision. For #1170 and #593.
+- Added optional text Feed sharing and goal sharing on iPhone. You can stop sharing while offline. A proposal notification opens the exact plan for review, and the original device applies the decision. For #1170 and #593.
 - Fixed iPhone conversation sync staying paused after another device turned it back on, and missing recent main messages when side chats filled the first page. For #1238.
 - Fixed mislabeled pictures in chat history and after resizing or syncing an attachment.
 - Omitted the text output limit when requesting images through the native Gemini provider. For #1131.

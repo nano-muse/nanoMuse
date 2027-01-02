@@ -63,6 +63,25 @@ final class NanoMuseActivityLedgerTests: XCTestCase {
         XCTAssertTrue(copy.feed.removals.isEmpty)
     }
 
+    func testOfflineStopCannotDisableANewerFeed() throws {
+        var feed = Ledger.Feed()
+        XCTAssertThrowsError(try feed.toggleRequest(from: device, enabled: true))
+        try feed.apply(snapshot(epoch: 2))
+        feed.stopping = true
+        var copy = try JSONDecoder().decode(Ledger.Feed.self, from: JSONEncoder().encode(feed))
+        try copy.apply(snapshot(epoch: 2, cursor: 12))
+        XCTAssertTrue(copy.stopping)
+        XCTAssertFalse(copy.sharing)
+        copy.enqueue(id: "late", title: "Local", text: "Keep here", at: Date(), session: "s1", cid: nil)
+        XCTAssertTrue(copy.uploads.isEmpty)
+        let stop = try copy.toggleRequest(from: device, enabled: false)
+        try copy.apply(snapshot(epoch: 4, cursor: 14))
+        XCTAssertEqual(stop["epoch"] as? Int, 2)
+        XCTAssertEqual(stop["enabled"] as? Bool, false)
+        XCTAssertFalse(copy.stopping)
+        XCTAssertTrue(copy.sharing)
+    }
+
     func testPartialOrUnrelatedReplyCannotClearView() throws {
         var feed = Ledger.Feed()
         try feed.apply(snapshot(entries: [post("desktop")]))
@@ -112,14 +131,39 @@ final class NanoMuseActivityLedgerTests: XCTestCase {
         var data = Ledger(scope: "first", device: device)
         try data.goals.apply(snapshot(goals: [goal("server")]))
         let mine = Ledger.Goal.Summary(id: "goal-1", title: "Local", status: "active", steps: [])
-        XCTAssertFalse(try data.goals.needsUpload([mine], device: device))
+        XCTAssertNil(try data.goals.replacement([mine], device: device))
         data.goals.sharing = true
-        XCTAssertTrue(try data.goals.needsUpload([mine], device: device))
-        XCTAssertThrowsError(try data.goals.needsUpload([mine, mine], device: device))
+        let body = try XCTUnwrap(data.goals.replacement([mine], device: device))
+        let rows = try XCTUnwrap(body["goals"] as? [[String: Any]])
+        XCTAssertEqual(rows.compactMap { $0["title"] as? String }, ["Local"])
+        XCTAssertThrowsError(try data.goals.replacement([mine, mine], device: device))
         let oversized = Ledger.Goal.Summary(id: "goal-2", title: String(repeating: "a", count: 1025), status: "done", steps: [])
-        XCTAssertThrowsError(try data.goals.needsUpload([mine, oversized], device: device))
-        data.goals.sharing = false
-        data.goals.withdrawing = true
-        XCTAssertTrue(try data.goals.needsUpload([], device: device))
+        XCTAssertThrowsError(try data.goals.replacement([mine, oversized], device: device))
+    }
+
+    func testWithdrawalRechecksCursorEvenWhenNothingHasArrivedYet() throws {
+        var goals = Ledger.Goals()
+        try goals.apply(snapshot(epoch: 3, cursor: 0))
+        goals.sharing = true
+        let mine = Ledger.Goal.Summary(id: "goal-1", title: "Local", status: "active", steps: [])
+        let pending = try XCTUnwrap(goals.replacement([mine], device: device))
+        XCTAssertEqual(pending["cursor"] as? Int, 0)
+        XCTAssertNil(try goals.replacement([], device: device))
+        goals.sharing = false
+        goals.withdrawing = true
+        var copy = try JSONDecoder().decode(Ledger.Goals.self, from: JSONEncoder().encode(goals))
+        let clear = try XCTUnwrap(copy.replacement([], device: device))
+        XCTAssertEqual(clear["cursor"] as? Int, 0)
+        XCTAssertEqual(clear["epoch"] as? Int, 3)
+        XCTAssertEqual((clear["goals"] as? [[String: Any]])?.count, 0)
+        XCTAssertThrowsError(try copy.replacement([mine], device: device))
+        copy.cursor = nil
+        XCTAssertThrowsError(try copy.replacement([], device: device))
+        try copy.apply(snapshot(epoch: 3, cursor: 27, goals: [goal("other")]))
+        try copy.apply(snapshot(epoch: 3, cursor: 27, unchanged: true))
+        let retry = try XCTUnwrap(copy.replacement([], device: device))
+        XCTAssertEqual(retry["cursor"] as? Int, 27)
+        try copy.apply(snapshot(epoch: 4, cursor: 28))
+        XCTAssertNil(try copy.replacement([], device: device))
     }
 }
