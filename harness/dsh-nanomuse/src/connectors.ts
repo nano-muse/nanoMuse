@@ -342,6 +342,9 @@ export default class NanomuseConnectors extends Service {
       throw new RelayError(502, 'probe', `Could not verify the OAuth endpoints for ${label}`)
     }
     const as = probe.as
+    // an entry can pin the scopes it asks for (a read-only start, say) instead
+    // of everything the server advertises
+    const scope = wants.kind === 'oauth' && wants.scopes?.length ? wants.scopes.join(' ') : probe.scope
     const redirectUri = `http://127.0.0.1:${this.port}/oauth/callback`
     // Never borrow the previous service's client or expose a manually entered
     // secret to another MCP server that advertises the same issuer.
@@ -365,7 +368,7 @@ export default class NanomuseConnectors extends Service {
         const developer = wants.kind === 'oauth' && wants.developer ? wants.developer : (as.issuer ?? '')
         return { kind: 'client', service: base.service, redirectUri, developer }
       }
-      client = await register(as, redirectUri, probe.scope)
+      client = await register(as, redirectUri, scope)
       this.store.registrations[regKey] = client
       await this.save()
     }
@@ -379,7 +382,7 @@ export default class NanomuseConnectors extends Service {
       regKey,
       client,
       resource: probe.resource,
-      scope: probe.scope,
+      scope,
       redirectUri,
       createdAt: Date.now(),
       status: 'pending',
@@ -395,7 +398,7 @@ export default class NanomuseConnectors extends Service {
     authorize.searchParams.set('code_challenge_method', 'S256')
     authorize.searchParams.set('state', flow.state)
     authorize.searchParams.set('resource', probe.resource)
-    if (probe.scope) authorize.searchParams.set('scope', probe.scope)
+    if (scope) authorize.searchParams.set('scope', scope)
     return { kind: 'authorize', url: authorize.toString(), flow: flow.id }
   }
 

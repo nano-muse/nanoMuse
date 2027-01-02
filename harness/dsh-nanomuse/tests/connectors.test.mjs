@@ -287,3 +287,19 @@ test('the catalogue lists AI/ML API as an OAuth connector at its exact MCP endpo
   assert.match(entry.about.en, /billed/)
   assert.ok(entry.about.zh)
 })
+
+test('the catalogue starts Xero read-only: pinned scopes, none of them a write scope', async () => {
+  const { CATALOGUE } = await import('../src/connectors-catalogue.ts')
+  const entry = CATALOGUE.find((c) => c.id === 'xero')
+  assert.ok(entry)
+  assert.equal(entry.auth.kind, 'oauth')
+  const scopes = entry.auth.scopes ?? []
+  assert.ok(scopes.length > 0)
+  // the sign-in scopes are not data access; every other scope asked for must
+  // be one of the read scopes in Xero's tool table
+  const signIn = new Set(['openid', 'profile', 'email', 'offline_access'])
+  for (const scope of scopes) assert.ok(signIn.has(scope) || scope.endsWith('.read'), scope)
+  // the broader write scope is not requested next to its read scope
+  assert.ok(!scopes.includes('accounting.payments'))
+  assert.ok(scopes.includes('accounting.payments.read'))
+})

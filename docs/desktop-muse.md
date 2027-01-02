@@ -480,7 +480,7 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     credentials live), followed by the steps (`nanomuse vault set …`, the `config.toml`
     lines, restart) with copy buttons; there is no sign-in button on purpose, the
     credentials stay in your own vault.
-  - **Services**: the catalogue (`src/connectors-catalogue.ts`, seventy-eight remote
+  - **Services**: the catalogue (`src/connectors-catalogue.ts`, eighty-six remote
     MCP servers: Notion, Linear, Atlassian, Asana, GitHub, GitLab, Sentry, Vercel,
     Cloudflare, Supabase, Stripe, PayPal, QuickBooks, Figma, Miro, Canva, Dropbox, Box,
     Hugging Face, DeepWiki…), each
@@ -493,7 +493,7 @@ page it opened, named for the page you came from; a pick in the sidebar starts f
     *Start over* (a fresh registration, for a server that forgot ours); a server that
     wants a **key** asks for it in a sheet that says where the vendor hands it out. A
     service whose authorization server registers no clients (GitHub, Slack, Discord,
-    Asana, HubSpot, Render, Bitrise, PagerDuty, Box; `clientIdRequired` in the catalogue, and
+    Asana, HubSpot, Render, Bitrise, PagerDuty, Box, Xero; `clientIdRequired` in the catalogue, and
     any address that turns out that way) gets a sheet of its own: make an OAuth app at
     the vendor's developer page (linked), give it our callback address (shown, copy
     button), paste the client id and, if there is one, the secret; the id is kept like a
