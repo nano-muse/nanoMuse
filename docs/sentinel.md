@@ -211,7 +211,33 @@ Every user message, model turn, decision, approval, tool call and result is appe
 ```bash
 nanomuse audit -n 50          # table
 nanomuse audit --json         # raw lines
+nanomuse audit --verify       # check the hash chain
 ```
+
+Signing is off by default. To sign new entries, set `audit_signing = true` under
+`[sentinel]`. Signed entries include a sequence number, the preceding signed entry's hash
+and an HMAC-SHA256 signature. Signing does not encrypt the log. Turning it off stops new
+signatures without preventing checks of older entries.
+
+`nanomuse audit --verify` checks the log one line at a time. It reports signed entries
+(`checked`), unsigned entries (`unsigned`), unreadable lines (`corrupt`), signature or
+sequence errors (`broken`) and the last signed sequence number (`last_seq`). It keeps
+checking after a damaged line. A successful check exits with 0. Corruption or a broken
+chain gives 1. A missing log, an unavailable key or another error that prevents a check
+gives 2. To check a specific log, run `python -m nanomuse.sentinel.audit --verify <path>`.
+
+Each log records where it gets its key. An explicit `NANOMUSE_AUDIT_KEY` (64 hex
+characters) takes precedence. Otherwise, an existing log uses its recorded `audit.key`
+file or OS keychain entry. Logs without a recorded source look beside the log for
+`audit.key` first, then in their own keychain entry. Older signed logs can also use
+the legacy shared entry. A new log creates a per-log keychain entry when available or
+uses a private `audit.key` file beside the log (mode 600 on POSIX, restricted access on
+Windows). Verification never creates a key. If the key is missing, restore the original
+before appending signed entries or checking the log.
+
+Writers lock `audit.jsonl.lock` while appending. The chain detects changes within the
+signed history. To notice missing entries at the end, compare `last_seq` to a previously
+recorded value. The check cannot establish who wrote an entry if others have the key.
 
 The app's activity sheet (tap the avatar) reads the same file.
 

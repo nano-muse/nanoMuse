@@ -334,6 +334,11 @@ class SentinelSettings(BaseModel):
     )
     rules: list[SentinelRule] = Field(default_factory=list)
     audit_file: Path | None = None
+    # Sign each audit entry with a hash chain (docs/sentinel.md). Opt-in:
+    # off by default, entries stay plain and no signing key is read or made.
+    # Turning it off again does not orphan a signed log: verification checks
+    # signed entries either way.
+    audit_signing: bool = False
     # Enable taint tracking: once the agent has read private data, network egress to
     # non-allowlisted destinations requires approval.
     taint_tracking: bool = True

@@ -145,6 +145,10 @@ egress_allowlist = [
   "pypi.org", "*.pypi.org",
 ]
 taint_tracking = true
+# Sign each audit entry with a hash chain so later edits are found by
+# `nanomuse audit --verify`. Off by default: entries stay plain and no
+# signing key is read or made. Verification checks signed entries either way.
+audit_signing = false
 
 # Fine-grained rules (first match wins). `match` values are glob patterns on arguments.
 [[sentinel.rules]]

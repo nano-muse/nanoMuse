@@ -162,11 +162,20 @@ nanomuse vault delete EMAIL_PASSWORD
 每条用户消息、每轮模型输出，以及每次决策、审批、工具调用和结果，都会带 UTC 时间戳追加到 `<data_dir>/audit.jsonl`。JSONL 是每行一条 JSON 记录的日志格式：
 
 ```bash
-nanomuse audit -n 50          # table
-nanomuse audit --json         # raw lines
+nanomuse audit -n 50          # 以表格查看最近 50 条
+nanomuse audit --json         # 输出原始 JSON 行
+nanomuse audit --verify       # 校验哈希链
 ```
 
-点击 App 中的形象打开「活动」面板时，读取的也是同一日志文件。
+点击 App 中的形象打开「活动」面板时，读取的也是同一日志文件。日志路径可用配置 `[sentinel]` 下的 `audit_file` 改到别处，默认是 `<data_dir>/audit.jsonl`。
+
+签名默认关闭。在 `[sentinel]` 下设置 `audit_signing = true` 后，新记录会带上序号、上一条签名记录的哈希和本条记录的 HMAC-SHA256 签名。签名不会加密日志。关闭签名后，仍可以校验之前签过名的记录。
+
+`nanomuse audit --verify` 逐行校验，遇到损坏的行会记录行号并继续。结果包括已校验的签名记录数（`checked`）、未签名记录数（`unsigned`）、无法读取的行数（`corrupt`）、签名或序号不符的行数（`broken`）和最后一条签名记录的序号（`last_seq`）。校验通过时退出码为 0，记录损坏或断链为 1，日志不存在、缺少密钥等导致无法校验时为 2。也可以用 `python -m nanomuse.sentinel.audit --verify <路径>` 指定日志文件。
+
+每份日志都会记录签名密钥的来源。显式设置的 `NANOMUSE_AUDIT_KEY`（64 个十六进制字符）优先。未设置时，已有日志继续使用原来的 `audit.key` 或系统钥匙串条目。未记录来源时，先查日志旁的 `audit.key`，再查这份日志的钥匙串条目。已签名的旧日志还会查找早期共享条目。新日志优先在钥匙串中创建独立条目，钥匙串不可用时在日志旁创建 `audit.key`（POSIX 权限为 600，Windows 限制访问权限）。校验不会新建密钥。密钥丢失后，需要恢复原密钥才能继续签名或校验。
+
+多个进程通过 `audit.jsonl.lock` 依次追加日志。校验可以发现签名记录中间的改动；要判断末尾是否缺少记录，请与之前记下的 `last_seq` 比较。如果其他人也持有密钥，校验无法确定是谁写入了记录。
 
 ## 保护范围与限制 {#what-this-does-and-does-not-protect-against}
 
