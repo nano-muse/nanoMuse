@@ -140,7 +140,9 @@ function Drawer({ t, stop, openSchedules, useSessions, useSessionStatus }: Profi
       : null,
     h('div', { className: 'nm-pf-body' }, body),
     share ? h(AvatarShareSheet, { t, name, onClose: () => setShare(false) }) : null,
-    detail ? h(TaskDetail, { t, sessionId: detail, useSessions, onClose: () => setDetail(null) }) : null,
+    // Unmount the cached detail as soon as sync drops its Task Record.
+    detail && rooms.activity.some(row => row.sessionId === detail)
+      ? h(TaskDetail, { key: detail, t, sessionId: detail, useSessions, onClose: () => setDetail(null) }) : null,
     clipChooser.element)
 }
 

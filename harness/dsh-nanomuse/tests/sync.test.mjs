@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import NanomuseCloud from '../lib/cloud.js'
+import Rooms from '../lib/rooms.js'
 import { SyncEngine, SyncRelay, clearedDescendants, MAX_POST_MESSAGES, TAIL, emptyState, migrate, RemoteStore, meanwhileNote, toWorking, lineKey } from '../lib/sync.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -45,6 +46,9 @@ function fakeRelay() {
     Object.assign(c, { deleted: true, title: '', seq: next() })
     for (const [mid, m] of r.msgs) if (m.cid === cid) r.msgs.delete(mid)
   }
+  // Android Clear leaves the conversation row in place. The relay keeps each
+  // original author's device on the message and assigns a new sequence number.
+  r.erase = (mid) => Object.assign(r.msgs.get(mid), { deleted: true, text: '', attachments: [], seq: next() })
   r.fetch = async (url, init = {}) => {
     const u = new URL(url)
     const method = init.method ?? 'GET'
@@ -1286,6 +1290,139 @@ test('a failed local mapping save prevents upload and the next attempt can recov
   failSave = false
   await e.push()
   assert.equal(relay.msgs.size, 1)
+})
+
+for (const kind of ['main', 'side']) test(`Android Clear blocks old ${kind} Task Records across restart but keeps the conversation usable`, async t => {
+  const relay = fakeRelay(), sessions = fakeSessions()
+  const sid = 'desktop', other = 'unrelated'
+  const lines = [
+    { id: 'u', role: 'user', text: 'old request', at: 1738000000000 },
+    { id: 'a', role: 'assistant', text: 'old reply', at: 1738000001000 },
+  ]
+  sessions.add(sid, 'Private subject', lines)
+  sessions.add(other, 'Another chat', [{ ...lines[0], text: 'keep me' }])
+  const rooms = { store: { activity: [{ sessionId: sid, request: 'old request' }, { sessionId: other, request: 'keep me' }], goals: [], feed: { posts: [] } }, save: async () => {} }
+  const first = engine(relay, sessions, { options: { onCleared: ids => Rooms.prototype.clearActivity.call(rooms, ids) } })
+  const e = first.engine
+  t.after(() => e.stop())
+  rooms.ctx = { nanomuseCloud: { isClearedSession: id => NanomuseCloud.prototype.isClearedSession.call({ sessionStateLoaded: true, sync: e }, id) } }
+  if (kind === 'main') await e.setMain(sid)
+  e.turnEnded(sid); e.turnEnded(other)
+  await until(() => relay.msgs.size === 3 && e.state.cursor === relay.seq)
+  const cid = e.cidOf(sid)
+  assert.equal(Rooms.prototype.activityOf.call(rooms, sid).request, 'old request')
+  for (const m of relay.msgs.values()) if (m.cid === cid) relay.erase(m.mid)
+  await e.pull()
+  assert.equal(Rooms.prototype.activityOf.call(rooms, sid), undefined)
+  assert.deepEqual(rooms.store.activity.map(r => r.sessionId), [other])
+  assert.equal(e.owns(sid), false)
+  assert.equal(e.owns(other), true)
+  assert.equal(relay.convs.get(cid).deleted, false)
+  assert.deepEqual(sessions.lines.get(sid), lines)
+  await e.archived([sid]); e.stop()
+  const resumed = engine(relay, sessions, { state: first.saved() }).engine
+  t.after(() => resumed.stop())
+  assert.equal(resumed.isCleared(sid), true)
+  relay.say(cid, 'user', 'new phone message')
+  await resumed.pull()
+  const next = resumed.view().sessions.find(id => resumed.cidOf(id) === cid)
+  assert.ok(next && next !== sid)
+  if (kind === 'main') assert.equal(resumed.view().mainSession, next)
+  assert.deepEqual(sessions.remote(next).map(line => line.text), ['new phone message'])
+  sessions.lines.set(next, [{ ...lines[0], text: 'new desktop message' }])
+  resumed.turnEnded(sid); resumed.turnEnded(next)
+  await until(() => [...relay.msgs.values()].some(m => m.text === 'new desktop message'))
+  assert.deepEqual([...relay.msgs.values()].filter(m => m.cid === cid && !m.deleted).map(m => m.text), ['new phone message', 'new desktop message'])
+})
+
+for (const paginate of [false, true]) test(`Android Clear waits for every device, preserves edits and keeps new messages (paginated: ${paginate})`, async t => {
+  const relay = fakeRelay(), sessions = fakeSessions(), sid = 'chat'
+  sessions.add(sid, 'Chat', [
+    { id: 'u', role: 'user', text: 'question', at: 1738000000000 },
+    { id: 'a', role: 'assistant', text: 'answer', at: 1738000001000 },
+  ])
+  const first = engine(relay, sessions)
+  const e = first.engine
+  t.after(() => e.stop())
+  e.turnEnded(sid)
+  await until(() => relay.msgs.size === 2 && e.state.cursor === relay.seq)
+  const cid = e.cidOf(sid), [question, answer] = relay.msgs.keys()
+  const phone = relay.say(cid, 'user', 'from the phone')
+  await e.pull()
+  relay.erase(answer)
+  const edited = relay.say(cid, 'assistant', 'edited reply')
+  await e.pull()
+  assert.equal(e.isCleared(sid), false)
+  assert.equal(sessions.remote(sid).at(-1).text, 'edited reply')
+  relay.erase(question)
+  await e.pull()
+  assert.equal(e.isCleared(sid), false, 'the phone messages still exist')
+  e.stop()
+  if (paginate) {
+    const fetch = relay.fetch
+    relay.fetch = (url, init) => {
+      const page = new URL(url)
+      page.searchParams.set('limit', '1')
+      return fetch(page, init)
+    }
+  }
+  const resumed = engine(relay, sessions, { state: first.saved() }).engine
+  t.after(() => resumed.stop())
+  // The phone may send the next prompt before the deletion receipts in the same POST.
+  relay.say(cid, 'user', 'fresh start')
+  relay.erase(phone); relay.erase(edited)
+  await resumed.pull()
+  assert.equal(resumed.isCleared(sid), true)
+  const next = resumed.view().sessions.find(id => resumed.cidOf(id) === cid)
+  assert.ok(next && next !== sid)
+  assert.deepEqual(sessions.remote(next).map(line => line.text), ['fresh start'])
+  assert.equal(sessions.injected.at(-1)[0], next)
+  assert.doesNotMatch(sessions.injected.at(-1)[1], /edited reply|from the phone/)
+  if (paginate) assert.equal(relay.gets.filter(get => get.limit === 1).length, 3)
+})
+
+test('Android Clear catches up after side chat sync was paused, including a restart between receipts', async t => {
+  const relay = fakeRelay(), sessions = fakeSessions(), sid = 'side'
+  sessions.add(sid, 'Side chat', [
+    { id: 'u', role: 'user', text: 'one', at: 1738000000000 },
+    { id: 'a', role: 'assistant', text: 'two', at: 1738000001000 },
+  ])
+  const first = engine(relay, sessions)
+  t.after(() => first.engine.stop())
+  first.engine.turnEnded(sid)
+  await until(() => relay.msgs.size === 2 && first.engine.state.cursor === relay.seq)
+  const [u, a] = relay.msgs.keys()
+  relay.erase(u)
+  await first.engine.pull()
+  assert.equal(first.engine.isCleared(sid), false)
+  await first.engine.setSideChats(false)
+  first.engine.stop()
+  relay.erase(a)
+  const next = engine(relay, sessions, { state: first.saved() }).engine
+  t.after(() => next.stop())
+  await next.pull()
+  assert.equal(next.isCleared(sid), false)
+  await next.setSideChats(true)
+  await next.pull()
+  assert.equal(next.isCleared(sid), true)
+})
+
+test('Android Clear cannot retire unsent or refused local messages', async t => {
+  const relay = fakeRelay(), sessions = fakeSessions()
+  const { engine: e } = engine(relay, sessions)
+  t.after(() => e.stop())
+  for (const sid of ['unsent', 'refused']) {
+    sessions.add(sid, sid, [{ id: 'u', role: 'user', text: sid, at: 1738000000000 }])
+    e.turnEnded(sid)
+  }
+  await until(() => relay.msgs.size === 2 && e.state.cursor === relay.seq)
+  for (const m of relay.msgs.values()) {
+    sessions.lines.get(m.text).push({ id: 'later', role: 'user', text: 'local only', at: 1738000001000 })
+    relay.erase(m.mid)
+  }
+  e.state.mids[lineKey('refused', 'later')] = 'refused:too_large'
+  await e.pull()
+  assert.deepEqual(e.view().cleared, [])
 })
 
 test('cleared sessions stay blocked after archival acknowledgement, restart and account switch', async () => {
