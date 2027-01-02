@@ -106,6 +106,8 @@ The relay is the code in [`cloud/`](../cloud/README.md). It stores:
   device id and kind; revoked keys keep their row so the sign-ins list can say
   so;
 - the password, if you set one, as an scrypt hash, never the password;
+- if you turn on [sharing](#shared-views), new Feed text, or the goal plans
+  a device shares and the decisions on their proposals;
 - per request: the kind (chat, picture, video), the model, the token counts
   and the amount charged;
 - since relay 0.28, per chat request, how it went (the `calls` table): how
@@ -660,6 +662,64 @@ restoring the cleared title. It
 does not resend earlier messages or recreate a chat marked `conversation_deleted`.
 If another device has already started a new main chat, only pending and new
 messages go into it. Previously synced messages stay on this device.
+
+## Shared views {#shared-views}
+
+Sign in to the same account on both devices and turn on conversation sync.
+In **Data controls**, choose what to share. Both options start off.
+
+- **Show the Feed on all my devices** applies to the account. Only new text
+  posts and final background results appear on other devices. Quiet results
+  can contain text from connected services. Earlier posts, prepared cards,
+  attachments, prompts and questions stay out of this view. A shared entry
+  shows the day and source device. It does not notify, start work or enter
+  model context. Only its source can edit it. You can remove it from the Feed
+  on any device. Deleting a synced chat also removes linked results.
+- **Share this device’s goals** applies to the device where you turn it on.
+  It shares existing and new goals, their status, steps and proposed changes.
+  On a second device, open **Goals** to compare the plans and accept or reject
+  a proposal. You can review it without sharing the second device’s own goals.
+  A phone with notifications enabled can alert you once it receives a proposal.
+  A suspended app may not receive it until you open it.
+
+The original device applies the decision on its next sync if the plan and
+proposal still match. Until then the decision is pending. Only that device
+runs the goal. Accepting a change does not start a task, resume a paused goal
+or grant permission to use a tool.
+
+Turning off either option withdraws the corresponding copies when the device
+connects. Turning off conversation sync or clearing synced data clears both
+views and pending decisions. Turn sharing back on explicitly to use it again.
+The originals stay on their devices. Deleting the account removes both views
+from the relay. Older relays return `404` and the apps keep working locally.
+
+### Sync protocol
+
+`GET /v1/sync/feed` and `GET /v1/sync/goals` return `account_id`, `enabled`,
+`epoch`, `cursor`, `unchanged` and either `entries` or `goals`. Keep a cursor
+per account, relay and view. With `?since=<cursor>`, `unchanged: true` means
+keep the previous view. Otherwise replace it, even when empty. A [hub frame](hub.md#frames)
+is a hint to read again. The device bound to the sign-in sends `device` and
+the current `epoch` with writes. Discard pending writes after a reset.
+
+- `PUT /v1/sync/feed` sets `enabled`. `POST /v1/sync/feed` accepts up to
+  100 `entries` with `id`, `kind` (`post` or `background`), `text`, `created_at`
+  (Unix seconds), optional post `title`, `quiet` and chat `cid`. The relay
+  keeps the latest 500 entries per account, up to 16 KiB of UTF-8 text per
+  entry (`truncated` marks a cut) and 512 bytes per title. Send the source
+  `device`, `id` and `deleted: true` in an entry to remove it.
+- `PUT /v1/sync/goals` replaces the source device’s `goals` at the last read
+  `cursor`. An empty list withdraws them. Each goal has an `id`, `title`,
+  `status`, `steps` (title and status) and an optional `proposal` (id, reason
+  and proposed step titles). Reads include `device`, `device_name`, `seq`
+  and any queued `decision`. Plans and proposals are never shortened. In the
+  Python runtime, plans over 100 steps stay local. If accepting a proposal
+  would exceed 100 steps including completed and skipped ones, review it on
+  the original device.
+- `POST /v1/sync/goals/decision` takes the source `owner`, goal `id`, reviewed
+  `seq`, `proposal_id` and `decision` (`accept` or `reject`). `queued: true`
+  acknowledges receipt. Repeating the same decision for the same revision
+  is safe. On `409`, refresh and review the current plan before deciding again.
 
 ## Allowance
 

@@ -6,12 +6,14 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Cloud
 
+- Added optional sharing of new Feed text and goal plans across devices on one account. Clearing synced data also clears pending plan decisions. For #1170 and #593.
 - Fixed profile documents such as `USER.md` missing on other devices. Uploading a different copy without a revision now reports a conflict. For #1169.
 - Fixed a missing chat record on Windows when two accounts sent the same picture at once.
 - Added optional recovery of a Hub result after a disconnect. The Python client can ask for the original answer without running the action again. The relay caches a result only when the caller requests recovery on the original call. For #931.
 
 ### Runtime
 
+- Added sharing for finished background results, including quiet ones. The original device now checks that a proposal still matches its plan before applying a decision from another device. For #1170 and #593.
 - Added optional tool lookup for models with small context windows. The runtime checks permissions for the selected tool, including when its arguments arrive as JSON text. For #926.
 - Fixed a repeated sync overwriting a pending edit to a profile document, including files with no final newline. For #1226.
 - Fixed a delayed reminder resetting the next check-in after you changed or disabled it. For #1227.
@@ -62,6 +64,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 
 ### Web
 
+- Added shared Feed entries by day and device, and a way to compare and accept or reject proposed goal changes from another device. For #1170 and #593.
 - Fixed the web app hiding older memories after the first 1,000. The Memory page shows the total and lets you load older entries in batches of 100. For #1210.
 - Fixed previews and model requests using the wrong image type when an attachment had a misleading file name. Unreadable pictures no longer block the other attachments.
 - Added masked request header fields for remote MCP servers in Connections. Values stay in the vault and only header names appear after saving.

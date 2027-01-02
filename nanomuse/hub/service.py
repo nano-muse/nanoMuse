@@ -106,6 +106,7 @@ class HubService:
         # the agent's living Markdown docs (SOUL/USER/MEMORY/IDENTITY/AGENTS), synced across devices
         self.docs = DocsSync(self)
         self._ensure_identity()
+        self.cloud.hub_device_id = self.device_id
         # every call to the relay says which device it came from and which run it was in;
         # what happens around turns (and turns on the person's own key) goes up through
         # the same client while the account is signed in (nanomuse.telemetry)
@@ -399,6 +400,9 @@ class HubService:
             (self.data.get("cloud") or {}).get("account_id") or ""
         )
         if previous and previous != str(account.get("id") or ""):
+            # Include older or CLI-created goals even when the last account was
+            # offline for its entire session. New goals bind at creation time.
+            self.svc.app.goals.bind_local_goals(self.svc.sync.views.goal_owner(previous))
             # a different account (contract C10): the socket to the relay, its device list
             # and the account's models start over under the new key
             await self.leave()
@@ -587,8 +591,11 @@ class HubService:
     async def me(self) -> dict[str, Any]:
         if not self.signed_in:
             raise CloudError(401, "bad_key", "Not signed in.")
+        epoch = self.account_epoch
         self.cloud.api_key = self._key()
         data = await self.cloud.me()
+        if epoch != self.account_epoch or self.account_transition.locked():
+            raise CloudError(409, "account_changed", "Refresh the current account")
         self.last_me = data
         account = data.get("account") if isinstance(data.get("account"), dict) else {}
         if account:
@@ -602,13 +609,16 @@ class HubService:
                 "any_model": bool(account.get("any_model")),
                 "region": region,
             }
-            changed = any(cloud.get(k) != v for k, v in fresh.items())
+            new_identity = bool(account.get("id") and not cloud.get("account_id"))
+            changed = new_identity or any(cloud.get(k) != v for k, v in fresh.items())
             cloud.update(fresh)
             cloud["account_id"] = str(account.get("id") or cloud.get("account_id") or "")
             self.data["cloud"] = cloud
             if changed:
                 self._save()
                 self.publish()
+            if new_identity:
+                self.svc.sync.views.soon()
             # the Web app reads the region with the account (the relay says it at the top)
             if region and not account.get("region"):
                 account["region"] = region

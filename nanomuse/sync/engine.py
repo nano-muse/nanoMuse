@@ -67,6 +67,7 @@ from nanomuse.cloud import CloudError
 from nanomuse.logger import logger
 from nanomuse.schema import MAIN_THREAD, Message, now_iso
 from nanomuse.sync.client import SyncClient
+from nanomuse.sync.views import SharedViews
 
 if TYPE_CHECKING:
     from nanomuse.server.service import MuseService, Thread
@@ -159,6 +160,7 @@ class ConversationSync:
         self.last_pull_at: str | None = None
         self.last_push_at: str | None = None
         self.last_error = ""
+        self.views = SharedViews(self)
 
     # ------------------------------------------------------------------ what this device keeps
     def _load(self) -> None:
@@ -317,6 +319,7 @@ class ConversationSync:
             self._status_queue = self.svc.bus.subscribe()
             self._keep(asyncio.create_task(self._watch_status(), name="sync-status"))
         if self.active:
+            self.views.soon()
             self.pull_soon()
             self.push_soon(delay=PUSH_DELAY_S)
 
@@ -340,12 +343,14 @@ class ConversationSync:
         while True:
             await asyncio.sleep(PULL_EVERY_S)
             if self.active:
+                self.views.soon()
                 self.pull_soon()
                 if self._retry_push:
                     self.push_soon(delay=0)
 
     def reconnected(self) -> None:
         """A welcome can follow lost sync frames and an interrupted POST."""
+        self.views.soon()
         self.pull_soon()
         self.push_soon(delay=0)
 
@@ -358,6 +363,7 @@ class ConversationSync:
         self.last_error = ""
         self._revision += 1
         self._retry_push = False
+        self.views.reset()
         previous = self.account_id
         if account_id and account_id != previous:
             self.state.pop("side_cursor", None)
@@ -370,6 +376,7 @@ class ConversationSync:
             if previous:
                 logger.info("sync: a different account signed in; its conversations are shown")
         if self.active:
+            self.views.soon()
             self.pull_soon()
             self.push_soon()
 
@@ -417,6 +424,7 @@ class ConversationSync:
 
     def signed_out(self) -> None:
         """The key is gone: nothing more until the next sign-in; what is local stays."""
+        self.views.reset()
         self._revision += 1
         for t in (self._push_task, self._pull_task):
             if t is not None and not t.done():
@@ -457,8 +465,10 @@ class ConversationSync:
         self._revision += 1
         self.state["enabled"] = enabled
         self._save()
+        self.views.reset(wipe=not enabled)
         if enabled:
             self._paused = False
+            self.views.soon()
             self.state["titles"] = {}
             self._clear_marks()
             if self.svc.hub.signed_in:
@@ -527,6 +537,8 @@ class ConversationSync:
         self.state.pop("side_cursor", None)
         self.state["cursor"] = int(out.get("cursor") or self.cursor)
         self._save()
+        self.views.reset(wipe=True)
+        self.views.soon()
         return out
 
     # ------------------------------------------------------------------ hooks from the service
@@ -649,6 +661,8 @@ class ConversationSync:
                     msg = await asyncio.wait_for(q.get(), timeout=WATCH_POLL_S)
                 except TimeoutError:
                     continue
+                if msg.get("kind") == "goals":
+                    self.views.soon()
                 if msg.get("kind") != "status":
                     continue
                 status = msg.get("status") or {}
@@ -670,6 +684,7 @@ class ConversationSync:
             self.push_soon(delay=0.2)
 
     def thread_deleted(self, thread_id: str) -> None:
+        self.views.thread_deleted(thread_id)
         cid = self.state["cids"].pop(thread_id, None)
         self.state["titles"].pop(thread_id, None)
         owner = self.state["owners"].pop(thread_id, None)
@@ -705,6 +720,9 @@ class ConversationSync:
             return
         if frame.get("type") == "working":
             self._apply_working(frame)
+            return
+        if frame.get("what") in ("feed", "goals"):
+            self.views.soon()
             return
         if int(frame.get("cursor") or 0) > self.cursor and self.active:
             self.pull_soon()
@@ -840,6 +858,7 @@ class ConversationSync:
         the switch here; a refused key pauses until the next sign-in."""
         if exc.code == "sync_off":
             self.state["enabled"] = False
+            self.views.reset(wipe=True)
             self._save()
             self.last_error = ""
             logger.info("sync: turned off on another device; off here too")
@@ -1197,6 +1216,7 @@ class ConversationSync:
                 return
             if thread.id == MAIN_THREAD:
                 # Keep the local history and its acknowledgements when a main is removed.
+                self.views.thread_deleted(thread.id)
                 self.state["cids"].pop(thread.id, None)
                 self.state["titles"][thread.id] = thread.title
                 self._save()

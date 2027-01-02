@@ -480,6 +480,7 @@ class MuseService:
         self.hub = HubService(self)
         # the same conversations on every device of the account (contract C7; docs/every-device.md)
         self.sync = ConversationSync(self)
+        self.app.goals.sharing_owner = self.sync.views.goal_owner
         # when the app may ask for a star on GitHub: the relay's policy, a day at a time
         # (contract C1; GET /api/nudges hands it to the web app)
         self.nudges = NudgesPolicy(self.data_dir, settings.cloud.base_url)
@@ -1713,6 +1714,7 @@ class MuseService:
                     )
                     shadow_ctx = self._begin_shadow_goal(incoming.delivery)
                     self.ui.begin_run(thread.id, background=purpose, model_used=incoming.model)
+                    feed_capture = self.sync.views.capture() if purpose else None
                     final = await thread.agent.run(
                         text,
                         purpose=purpose,
@@ -1723,7 +1725,7 @@ class MuseService:
                     quiet, final = (
                         prompts.split_quiet(final or "") if purpose else (False, final or "")
                     )
-                    self._finish_run(thread, purpose, final.strip(), quiet)
+                    self._finish_run(thread, purpose, final.strip(), quiet, feed_capture)
                     self.hub.turns.worker_finished(thread, "" if quiet else final.strip())
                     budget_stopped = str(thread.agent.last_budget.get("stopped") or "")
                     if budget_stopped:
@@ -1867,7 +1869,14 @@ class MuseService:
                 return
         spawn(held.close(), "closing a retired model client")
 
-    def _finish_run(self, thread: Thread, purpose: str | None, final: str, quiet: bool) -> None:
+    def _finish_run(
+        self,
+        thread: Thread,
+        purpose: str | None,
+        final: str,
+        quiet: bool,
+        feed_capture: tuple[str, int, int] | None = None,
+    ) -> None:
         """The run's last word: shown as the assistant bubble unless it is on screen
         already, and flagged ``final`` so clients can tell it from the step narration
         before it. Background runs push it once, here, not per step."""
@@ -1913,6 +1922,8 @@ class MuseService:
                 if not existing.get("final"):
                     self.ui.patch(thread.id, eid, final=True)
                 event = existing
+        if purpose and event and final:
+            self.sync.views.finished(feed_capture, event, thread)
         if purpose and event and event.get("text") and not event.get("quiet"):
             self._push_background(event)
         # the turn is done: its texts go to the account's other devices in a moment
@@ -3116,8 +3127,30 @@ class MuseService:
         if len(data["posts"]) == before:
             return False
         self._save_feed(data)
+        self.sync.views.remove_local(post_id)
         self.bus.publish({"kind": "feed_posts"})
         return True
+
+    def remove_shared_feed(self, deleted: dict[str, str]) -> None:
+        """Apply explicit deletions at the source, without removing chat history."""
+        if "" in deleted.values():
+            data = self.feed_posts()
+            posts = [p for p in data["posts"] if p.get("id") not in deleted]
+            if len(posts) != len(data["posts"]):
+                data["posts"] = posts
+                self._save_feed(data)
+        changed: set[str] = set()
+        for key, thread_id in deleted.items():
+            thread = self.threads.get(thread_id)
+            event = thread.timeline.get(key) if thread else None
+            if thread and event and event.get("source") == "background":
+                event["feed_removed"] = True
+                changed.add(thread_id)
+        for thread_id in changed:
+            timeline = self.threads[thread_id].timeline
+            timeline.save()
+            timeline.checkpoint()
+        self.bus.publish({"kind": "feed_posts"})
 
     def feed_posts_due(self) -> bool:
         """A new feed day is due when the daily routine is on, its time has passed since the
@@ -3256,6 +3289,7 @@ class MuseService:
                 data["busy"] = True
             return data
         self._writing_feed = True
+        feed_capture = self.sync.views.capture()
         try:
             data = self.feed_posts()
             if scheduled and (not data["daily"] or self.profile.in_quiet_hours()):
@@ -3442,6 +3476,8 @@ class MuseService:
             if not changed and not manual:
                 data["generated_at"] = now
             self._save_feed(data)
+            for post in posts:
+                self.sync.views.finished(feed_capture, post)
             self.bus.publish({"kind": "feed_posts"})
             if posts and not manual:
                 self._notify_feed(data, datetime.now().astimezone())
@@ -3523,9 +3559,9 @@ class MuseService:
             if run is None:
                 return
             last = run["said"][-1] if run["said"] else None
-            if last is not None:
+            if last is not None and not last.get("feed_removed"):
                 out.append(item(last, "background", run["label"], last.get("text", "")))
-            elif t.busy and run is runs[-1]:
+            elif last is None and t.busy and run is runs[-1]:
                 out.append(item(run["start"], "background", run["label"], "Working on it…"))
             for art in run["made"]:
                 out.append(item(art, "artifact", f"Made {art.get('name', 'a file')}", run["label"]))

@@ -165,6 +165,7 @@ from .record import StreamAssembler, is_sha256
 from .service import Caller, Cloud, CloudError, Usage, dumps, estimate_tokens, prompt_chars, usage_from_json
 from .stats import Stats, api_group
 from .sync import DEFAULT_PAGE, SyncStore
+from .sync_views import SharedViews
 
 log = logging.getLogger("nanomuse_cloud.api")
 
@@ -1315,6 +1316,13 @@ def create_app(
 
     sync_store = SyncStore(cloud.db)
     app.state.sync = sync_store
+    shared = SharedViews(sync_store)
+
+    async def notify_view(caller: Caller, channel: str, result: dict, *, reset: bool = False) -> dict:
+        hub = getattr(app.state, "hub", None)
+        if hub is not None and result.get("changed", True):
+            await hub.notify_sync(caller.account_id, result["cursor"], "" if reset else caller.hub_device_id, channel)
+        return result
 
     def sync_dep(caller: Caller = Depends(caller_dep)) -> Caller:
         """0.22: every sync call but reading the state is refused with 503 `sync_paused`
@@ -1327,6 +1335,30 @@ def create_app(
                 {"paused": True},
             )
         return caller
+
+    @app.get("/v1/sync/feed")
+    async def shared_feed(since: int = -1, caller: Caller = Depends(sync_dep)) -> dict:
+        return shared.get(caller.account_id, "feed", since)
+
+    @app.put("/v1/sync/feed")
+    async def shared_feed_switch(request: Request, caller: Caller = Depends(sync_dep)) -> dict:
+        return await notify_view(caller, "feed", shared.set_feed(caller, await _json(request)))
+
+    @app.post("/v1/sync/feed")
+    async def shared_feed_push(request: Request, caller: Caller = Depends(sync_dep)) -> dict:
+        return await notify_view(caller, "feed", shared.publish_feed(caller, await _json(request)))
+
+    @app.get("/v1/sync/goals")
+    async def shared_goals(since: int = -1, caller: Caller = Depends(sync_dep)) -> dict:
+        return shared.get(caller.account_id, "goals", since)
+
+    @app.put("/v1/sync/goals")
+    async def shared_goals_push(request: Request, caller: Caller = Depends(sync_dep)) -> dict:
+        return await notify_view(caller, "goals", shared.publish_goals(caller, await _json(request)))
+
+    @app.post("/v1/sync/goals/decision")
+    async def shared_goals_decide(request: Request, caller: Caller = Depends(sync_dep)) -> dict:
+        return await notify_view(caller, "goals", shared.decide(caller, await _json(request)))
 
     @app.get("/v1/sync/state")
     async def sync_state(caller: Caller = Depends(caller_dep)) -> dict:
@@ -1348,6 +1380,9 @@ def create_app(
             if out["enabled"] != enabled:
                 out = sync_store.set_enabled(caller.account_id, enabled)
                 cloud.note(caller.account_id, "sync.on" if enabled else "sync.off")
+                if not enabled:
+                    for channel in ("feed", "goals"):
+                        await notify_view(caller, channel, out, reset=True)
         if "media_enabled" in body:
             media_enabled = bool(body["media_enabled"])
             if out["media_enabled"] != media_enabled:
@@ -1399,12 +1434,16 @@ def create_app(
         hub = getattr(app.state, "hub", None)
         if hub is not None and out["accepted"]:
             await hub.notify_sync(caller.account_id, int(out["cursor"]), device)
+            if any(isinstance(item, dict) and item.get("deleted") for item in body.get("conversations") or []):
+                await notify_view(caller, "feed", out, reset=True)
         return out
 
     @app.delete("/v1/sync/changes")
     async def sync_wipe(caller: Caller = Depends(sync_dep)) -> dict:
         out = sync_store.wipe(caller.account_id)
         cloud.note(caller.account_id, "sync.deleted")
+        for channel in ("feed", "goals"):
+            await notify_view(caller, channel, out, reset=True)
         return out
 
     @app.delete("/v1/sync/conversations/{cid}")
@@ -1413,6 +1452,7 @@ def create_app(
         hub = getattr(app.state, "hub", None)
         if hub is not None:
             await hub.notify_sync(caller.account_id, int(out["cursor"]), request.headers.get("x-nanomuse-device", "")[:80])
+            await notify_view(caller, "feed", out, reset=True)
         return out
 
     # -- models ------------------------------------------------------------------------

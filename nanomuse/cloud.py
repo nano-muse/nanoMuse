@@ -84,6 +84,7 @@ class CloudClient:
     def __init__(self, base_url: str, api_key: str = "", timeout: float = 30.0):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self.hub_device_id = ""
         self._client = httpx.AsyncClient(
             timeout=timeout,
             headers={
@@ -154,6 +155,8 @@ class CloudClient:
         this client from then on. ``invite`` is a friend's code; it counts for a new account
         only and the relay ignores it otherwise."""
         body: dict[str, Any] = {"identifier": identifier, "code": code, "device": device}
+        if self.hub_device_id:
+            body.update(device_id=self.hub_device_id, device_kind="computer")
         if invite.strip():
             body["invite"] = invite.strip()
         data = await self._request("POST", "/v1/auth/verify", body, token="")
@@ -164,10 +167,13 @@ class CloudClient:
 
     async def login(self, identifier: str, password: str, device: str) -> dict[str, Any]:
         """The password way in, for accounts that set one; same reply as ``verify``."""
+        body = {"identifier": identifier, "password": password, "device": device}
+        if self.hub_device_id:
+            body.update(device_id=self.hub_device_id, device_kind="computer")
         data = await self._request(
             "POST",
             "/v1/auth/login",
-            {"identifier": identifier, "password": password, "device": device},
+            body,
             token="",
         )
         key = str(data.get("api_key") or "")

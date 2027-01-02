@@ -20,6 +20,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { ConnectedContextSettings } from "../components/ConnectedContextSettings";
 import { PublicWatchSettings } from "../components/PublicWatchSettings";
+import { OtherFeed } from "../components/SharedViews";
+import { useSharedViews } from "../components/useSharedViews";
 import { LoadError } from "../components/LoadError";
 import { Markdown } from "../components/Markdown";
 import { MuseRoundButton } from "../components/MuseHeader";
@@ -68,6 +70,8 @@ export function FeedScreen() {
 }
 
 function AccountFeed() {
+  const { view, refresh } = useSharedViews();
+  const shared = view?.feed && view.entries.length > 0;
   const { state, send, draft, openGoal, openThread, openFile, markFeedSeen, setTab, toast } = useStore();
   const feedVersion = `${state.feedVersion}:${state.remindersVersion}`;
   const mainMessages = state.events?.main;
@@ -203,8 +207,9 @@ function AccountFeed() {
         <FeedRequestError label={t("Feed")} request={postsRequest} />
         {followups.map((item) => <FollowupCard key={item.id} item={item} onReview={() => review(item)} onHide={(choice) => hide(item.id, choice)} />)}
         {waiting && <FollowupCard key={waiting.id} item={waiting} onReview={() => review(waiting)} onHide={(choice) => hide(waiting.id, choice)} />}
+        {shared && <OtherFeed view={view} refresh={refresh} />}
         {/* Muse's feed: a day heading, white cards; the first card explains what drives it */}
-        {postDays.length === 0 && (
+        {postDays.length === 0 && !shared && (
           <>
             <DayTitle text={dayLabel(todayKey(), new Date())} />
             {!introAck && <IntroCard instructions={posts?.instructions ?? ""} onEdit={() => setSettingsOpen(true)} onAck={ackIntro} />}
@@ -264,7 +269,7 @@ function AccountFeed() {
         {calendar?.configured && <TodayBlock data={calendar} onAsk={() => openThread("main")} />}
         <FeedRequestError label={t("While you were away")} request={activityRequest} />
 
-        {items && items.length === 0 && followups.length === 0 && posts !== null && posts.posts.length === 0 && (
+        {!shared && items && items.length === 0 && followups.length === 0 && posts !== null && posts.posts.length === 0 && (
           <div className="py-10 text-center text-muted text-[14px] px-6">
             <Moon size={28} className="mx-auto mb-2 opacity-60" />
             {t("Nothing yet. Once {name} works on a goal in the background or needs your approval, it shows up here.", { name })}

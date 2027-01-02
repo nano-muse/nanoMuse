@@ -111,6 +111,8 @@ actual allowance comes from `spend` in `/v1/me`. A pause is a separate relay set
 | Theme colour swatches | — | — | — removed 0.1.33 *(13)* | — |
 | Accent follows the avatar | ✓ | ✓ | ✓ | ✓ |
 | Rooms: Feed · Ideas · Goals · Library | ✓ | ✓ 0.1.34 with a scheduler *(11)* | ✓ 0.1.34 on the phone's fence protocol | ✓ |
+| [View new Feed text and quiet results by device and day](every-device.md#shared-views), off by default for the account (Unreleased) | ✓ | ✓ | ✓ | ✓ [Data controls](web.md#shared-views) |
+| Share goals per device and review plan changes from another device, with execution on the original device (Unreleased) | ✓ local proposal notification | ✓ local proposal notification | ✓ Goals | ✓ Goals |
 | Ideas by kind: chat · routine (at a time) · goal (a category) | ✓ | ✓ 0.1.34 | ✓ 0.1.34 the phone's list | ✓ 0.1.34 |
 | First run: the phone's pages (sign in · password · which model answers · models · permissions · notifications · meet), then the shell; never skipped on a fresh install | ✓ | ✓ 0.1.34, notifications page 0.1.35 *(4)* | ✓ 0.1.35 kept by the host in `firstrun.json` *(25)* | ✓ onboarding |
 | Feed opens on the intro card (*Write it now*), the first day is written after the first conversation, a daily routine at 08:00 | ✓ | ✓ 0.1.35 | ✓ 0.1.35 | ✓ 0.1.35 |
@@ -275,15 +277,15 @@ notes above; a settled item keeps its number and says how it went.
 29. **One conversation on every device.** Settled in 0.1.36 (contract C7 in `docs/cloud.md`): the
     text of the chats lives on the relay (`/v1/sync/*`, relay 0.19), on by default when signed in,
     with the switch and the delete under Data controls on every client; one main conversation per
-    account; what a device started on its own (routines, goals, the feed, work for another device)
-    stays on it. One thread since 0.1.37 (contract C8): the main chat on every device is the union
+    account. Routines, goal checks, Feed generation and delegated tasks run on their original device.
+    [Shared Feed entries and goal plans](cloud.md#shared-views) are separate from conversation history.
+    One thread since 0.1.37 (contract C8): the main chat on every device is the union
     of what was said on all of them in time order, the other devices' turns as read-only bubbles
     (*From Pixel 8*) the model reads too; a side chat from elsewhere is a chat on the device at
     once; the person's message goes up when sent, the reply at the turn's end; the whole history
-    is backfilled on sign-in. The desktop appends the other devices' turns to the dsh session log
-    (`user/message`, source `nanomuse-sync`) and dresses them in the browser. Left: the dsh plugin
-    has no delete, so an archived session is not a tombstone, a message deleted elsewhere is hidden
-    rather than removed from the log; switching sync off on one device reaches the others at
+    is backfilled on sign-in. The desktop keeps other devices’ turns in `sync-remote.json` and
+    displays them alongside local messages. Archiving a desktop session does not delete it on
+    other devices. Switching sync off on one device reaches the others at
     their next push or pull (a `409`), not at once; on iOS a pulled message that arrives late sits
     after the local ones (the OpenMinis store appends). `@<device name>` runs a turn on another
     device (computers whenever online, phones while the app is open); on iOS the mention goes to
@@ -417,7 +419,8 @@ notes above; a settled item keeps its number and says how it went.
   (desktop), `io.github.nanomuse.sync` (Android), `NanoMuse/NanoMuseSync.swift` (iOS). Every client
   applies a page's conversations before its messages and moves its cursor only on a pull; every
   client pushes the person's lines and the final answer only (never tool steps, tool results or the
-  system prompt) and leaves routines, goals, the feed and work for another device at home.
+  system prompt). The [Feed and goals](cloud.md#shared-views) have separate switches and
+  cursors. Keep received entries out of chat history, model context and local schedules.
 - `ideas.en.json` / `ideas.zh.json` / `ideas.ja.json` are one file four times (Android assets, iOS Resources,
   `harness/dsh-nanomuse/assets`, `web/src/ideas`); the harness and web tests fail when a copy drifts.
 

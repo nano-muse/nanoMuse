@@ -14,10 +14,8 @@ Daily, the setup checklist and the avatar studio ignore older refresh responses 
 
 > The web console is the app `nanomuse serve` serves at `/`, used to operate a
 > self-hosted runtime ([app.md](app.md)). Earlier desktop versions also used it;
-> the current [desktop app](desktop.md) uses DeepSeek Harness instead. This page is
-> about one part of it: how it picks the model that answers, and what it offers
-> when the model lacks something. The guide for making a key is
-> [own-key.md](own-key.md).
+> the current [desktop app](desktop.md) uses DeepSeek Harness instead. See
+> [Getting your own key](own-key.md) or [Sharing the Feed and goals](#shared-views).
 
 ## One catalogue
 
@@ -196,6 +194,37 @@ another chat. *Skip setup* keeps the plain "onboarded" without the
 conversation; the identity form stays under Settings for changing the name,
 face and tone later. An older runtime without these routes gets the plain
 greeting and the form-free list as before.
+
+## Sharing the Feed and goals {#shared-views}
+
+Sign in to the same account on each device. In **Settings → Data controls**, turn on
+**Sync conversations between my devices**. Two more switches appear when the runtime
+and [relay](cloud.md#shared-views) support them. Both start off. In the web console,
+“this device” means the computer running `nanomuse serve`, even if you open it from a phone.
+
+- **Show the Feed on all my devices** applies to the whole account. **Feed** groups
+  new text posts and final background results, including quiet results, by day and device.
+  Older posts, task instructions, prepared material, files and images stay out of this view.
+  Received entries are plain text. They do not trigger notifications or enter chat history
+  or model context. Select **Show earlier entries** to see more.
+- **Share this device’s goals** shares this runtime’s existing and new goal titles,
+  status, steps and proposed changes. Turn it on where you created the goal. Leave it off
+  if you only want to review another device’s plans.
+
+In **Goals**, find the source device. Compare the current steps with the proposed ones,
+then choose **Accept plan** or **Keep my plan**. The relay needs to be reachable to submit
+your decision. The original device applies it on its next sync only if the plan and proposal
+still match. It remains responsible for the work. Accepting a plan neither starts a task nor
+grants a tool permission. If submission fails, reload and check the proposal before trying again.
+
+The trash button beside a shared entry removes it from every device’s Feed after sync.
+It does not delete the chat. If the runtime loses its connection to the relay, it queues
+the removal. Turning a switch off stops sharing here and withdraws the shared copies
+when the runtime reconnects. Feed removal applies to the account, goal removal to this runtime.
+
+**Delete synced data** clears shared chats, Feed entries, goals and pending decisions from
+nanoMuse Cloud. Local originals stay. Conversation sync stays on, but you must turn the two
+sharing options back on separately. Turning off conversation sync also clears those copies.
 
 ## The sentences
 

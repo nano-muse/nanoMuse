@@ -445,13 +445,13 @@ class Hub:
             frame["enabled"] = bool(enabled)
         await asyncio.gather(*(c.send(frame) for c in conns))
 
-    async def notify_sync(self, account_id: str, cursor: int, from_device: str) -> None:
-        """0.19: a device pushed conversation changes; every *other* connected device of the
+    async def notify_sync(self, account_id: str, cursor: int, from_device: str, what: str = "conversations") -> None:
+        """A device pushed changes; every *other* connected device of the
         account hears the new cursor and pulls what it is missing (sync.py)."""
         conns = [c for c in self.online.get(account_id, {}).values() if c.device_id != from_device]
         if not conns:
             return
-        frame = {"type": "sync", "what": "conversations", "cursor": int(cursor), "from": from_device}
+        frame = {"type": "sync", "what": what, "cursor": int(cursor), "from": from_device}
         await asyncio.gather(*(c.send(frame) for c in conns))
 
     async def notify_working(self, account_id: str, body: dict) -> None:
