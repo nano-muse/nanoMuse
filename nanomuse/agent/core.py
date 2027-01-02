@@ -178,13 +178,8 @@ class MuseAgent:
         # before the next model call instead of waiting for the current run to finish.
         self.inbox: asyncio.Queue[str | Incoming] | None = None
         self._told_no_vision = False
-        # The escalated client for active decider routing: the run's selected
-        # provider slot with [decider] escalated_model in it, built once and
-        # kept under a hash of the whole slot, never the model name alone, so
-        # switching providers under the same model name rebuilds it (a None
-        # client under a slot is a build that failed, kept so a run does not
-        # retry it). None until an active run first wants it.
-        self._built_escalated: tuple[str, BaseLLM | None] | None = None
+        # Include the selected provider and endpoint, not just the model name.
+        self._built_escalated: tuple[str, BaseLLM] | None = None
         self.last_budget: dict[str, Any] = {}
         self._task_start = 0
         # The language of the screens the person reads this conversation on, from the latest
@@ -595,15 +590,21 @@ class MuseAgent:
         key = hashlib.sha256(slot.model_dump_json().encode()).hexdigest()
         if self._built_escalated is not None and self._built_escalated[0] == key:
             return self._built_escalated[1]
-        client: BaseLLM | None = None
+        # Never cache failures. A sign-in or a provider outage may resolve between turns
+        # without changing the selected slot.
+        self._built_escalated = None
         try:
             from nanomuse.llm.factory import create_llm, llm_ready
+            from nanomuse.vault.vault import PLACEHOLDER_RE
 
-            if llm_ready(slot, data_dir=self.settings.data_dir):
-                client = create_llm(slot, data_dir=self.settings.data_dir)
+            if PLACEHOLDER_RE.search(slot.api_key) or not llm_ready(
+                slot, data_dir=self.settings.data_dir
+            ):
+                return None
+            client = create_llm(slot, data_dir=self.settings.data_dir)
         except Exception:  # noqa: BLE001 - an unbuildable upgrade is no upgrade
-            logger.exception("decider escalated client could not be built")
-            client = None
+            logger.warning("decider escalated client could not be built")
+            return None
         self._built_escalated = (key, client)
         return client
 
@@ -824,11 +825,7 @@ class MuseAgent:
                     # nested calls ran on other models; this name is
                     # the task's own model and the fallback for a
                     # snapshot without a split.
-                    model = str(
-                        getattr(getattr(self.llm, "settings", None), "model", None)
-                        or self.settings.llm.model
-                        or getattr(self.llm, "name", "")
-                    )
+                    model = self._run_model_name()
                     if self.cost_recorder is not None:
                         self.cost_recorder.record_finished_task(
                             task_id=self.conversation_id or self.session_id,

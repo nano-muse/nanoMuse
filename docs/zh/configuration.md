@@ -582,7 +582,7 @@ output_per_million = 0.5
 
 ## `[decider]` {#decider}
 
-要了解有多少任务会达到指定的难度阈值，可以设置 `enabled = true`。评分不会改变 Python 运行时执行任务所用的模型，也不影响哨兵的权限判断。默认不发起评分请求，也不写评分日志。
+要了解有多少任务会达到指定的难度阈值，可以设置 `enabled = true`。默认的 `shadow` 模式只记录评分。两种模式都不会改变哨兵的权限判断。默认不发起评分请求，也不写评分日志。
 
 ```toml
 [decider]
@@ -598,9 +598,9 @@ escalated_model = ""
 
 `data_dir` 下的 `decider-log.jsonl` 会记录等待时间、所发文本的哈希值，以及失败类别或 0 到 1 之间的难度分数。分数达到 `threshold` 时，`would_choose` 记为 `escalated`，低于阈值则记为 `default`。评分日志不保存任务原文或模型回复。评分不占用[单次任务预算](runtime-budgets.md)。启用[费用账本](#cost)后，收到回复的评分请求会以 `decider:task_difficulty` 记入当月费用，即使回复格式不正确。超时未收到回复时，账本不会记这笔费用，但服务商仍可能收费。
 
-默认的 `shadow` 模式只记录评分，不改变任务所用的模型。把 `mode` 设为 `active` 并填写 `escalated_model` 后，难度足够高的一次运行会改用这个更强的模型，运行结束即恢复原模型。评分和更强的模型都走本轮选定的服务商：中途切换服务商时两者一起切换，即使两个服务商上的模型同名也不会串用旧服务商的连接，更不会退回配置里的默认服务商。
+如需让复杂任务使用更强的模型，将 `mode` 设为 `"active"`，并在 `escalated_model` 填写同一服务商的另一个模型名。对每个任务（包括小组子任务），运行时会把难度达到 `threshold` 的各档概率相加。默认阈值 0.6 对应最高两档。只有当概率之和 `p_escalate` 也达到这个阈值，且新模型客户端可用时，才会为本次任务切换模型。评分和任务都使用本轮选定的服务商，任务结束后恢复原模型。客户端暂时无法创建时，下个任务仍可重试。
 
-`would_choose` 和 `acted` 可能不一致，因为两者回答的问题不同。`would_choose` 只看加权分数是否达到 `threshold`，没有评分结果时记为 `null`。`acted` 只在 `active` 模式出现，表示这次运行是否真的换了模型。真换模型还要满足更多条件：落在高难度档位上的概率质量 `p_escalate` 也要达到阈值，`escalated_model` 要已填写、与当前模型不同，且能在选定的服务商上建起连接。所以分数刚到阈值但概率分散在中间档位时，会记 `would_choose: escalated` 而 `acted: false`，原因记为 `below_threshold`；没有填写 `escalated_model` 或连接建不起来时也是如此。反过来也可能：概率集中在次高档位时，加权分数还没到阈值，`p_escalate` 却已达到，于是记 `would_choose: default` 而 `acted: true`。`shadow` 模式从不换模型，日志里没有 `acted` 字段。
+`active` 模式的日志里，`acted` 表示实际有没有切换模型。它可能与 `would_choose` 不同，后者比较的是加权分数，而不是 `p_escalate`。`escalated_model` 留空、与当前模型同名或客户端不可用时，任务继续使用原模型。日志会记录所用模型和未切换的原因。可选脚本 `scripts/decider_calibration.py` 可用模拟任务评估阈值，会实际调用模型，可能产生费用。
 
 ## `[squad]` {#squad}
 

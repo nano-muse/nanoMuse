@@ -900,6 +900,32 @@ async def test_active_trigger_swaps_the_run_to_the_escalated_model(
     assert line["would_choose"] == "escalated"
 
 
+async def test_active_routing_recovers_when_the_selected_client_becomes_ready(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.decider.enabled = True
+    settings.decider.mode = "active"
+    settings.decider.escalated_model = "strong-model"
+
+    def score(_settings: Settings, recorder: object = None) -> Decider:
+        return make_decider(
+            tmp_path, backend_replying({"answers": [{"probabilities": [0, 0, 0, 0, 1]}]})
+        )
+
+    monkeypatch.setattr("nanomuse.agent.core.build_decider", score)
+    ready = iter([False, True])
+    monkeypatch.setattr("nanomuse.llm.factory.llm_ready", lambda *_a, **_k: next(ready))
+    strong = MockLLM([LLMResponse(content="available again")])
+    monkeypatch.setattr("nanomuse.llm.factory.create_llm", lambda *_a, **_k: strong)
+    agent, original = make_agent(
+        settings, [LLMResponse(content="ordinary"), LLMResponse(content="ordinary")]
+    )
+    assert await agent.run("first task") == "ordinary"
+    assert await agent.run("another task") == "available again"
+    assert agent.llm is original
+    assert [row["acted"] for row in log_lines(tmp_path)] == [False, True]
+
+
 async def test_active_swap_is_restored_when_the_run_raises(
     settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
