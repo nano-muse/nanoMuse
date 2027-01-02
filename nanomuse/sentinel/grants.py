@@ -38,10 +38,11 @@ import hashlib
 import json
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
+from uuid import uuid4
 
 from nanomuse.logger import logger
 from nanomuse.schema import STEP_KEY
@@ -84,6 +85,9 @@ class Grant:
     # fingerprint), so it settles nothing. The store refreshes it on
     # every listing; a grant read any other way may carry a stale value.
     paused: bool = False
+    # Identifies this row only while it is listed by this process. A stale revoke
+    # button cannot affect a newer grant for the same target, even after a restart.
+    row_id: str = field(default_factory=lambda: uuid4().hex, compare=False, repr=False)
 
     def active(self, now: float, conversation_id: str | None) -> bool:
         if self.scope == "conversation":
@@ -383,11 +387,12 @@ class GrantStore:
             self._save()
         return first
 
-    def revoke(self, key: str) -> bool:
-        """Take a grant back, paused or not: it is deleted, not skipped,
-        so restoring the policy it was given under cannot revive it."""
+    def revoke(self, key: str, *, row_id: str | None = None) -> bool:
+        """Remove one listed grant, or every scope for a key for older callers."""
         before = len(self._grants)
-        self._grants = [g for g in self._grants if g.key != key]
+        self._grants = [
+            g for g in self._grants if not (g.key == key and (row_id is None or g.row_id == row_id))
+        ]
         if len(self._grants) != before:
             self._save()
             return True

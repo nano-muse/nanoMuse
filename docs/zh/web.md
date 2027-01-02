@@ -99,7 +99,7 @@
 
 **哨兵为何请求确认**，由运行时依据设置说明。哨兵（Sentinel）是执行前检查操作风险和授权的组件。原因可能是 `'shell' is in always_ask_tools`、`risk level is 'sensitive' (mode=ask)`、`covered by your 'always' permission for shell:ls`，或数据污染检查。`web/src/i18n/index.ts` 的 `localReason()` 识别这些格式，按控制台语言转换为句子，并保留工具名、风险和目标地址。今日记录中被拒绝的步骤也显示同样说明；不识别的格式则保留原文。
 
-**已授予的权限**，可从头像 → 权限 查看。列表按工具风险从高到低排列：敏感、中等、安全，分类取自 `GET /api/state` 的 `settings.tools`。每条列出工具、授权有效期和授予时间，均可单独撤销。
+**已授予的权限**，可从头像 → 权限 查看。列表按工具风险从高到低排列：敏感、中等、安全，分类取自 `GET /api/state` 的 `settings.tools`。每条列出工具、授权有效期和授予时间，均可单独撤销。撤销一条已暂停的授权时，其他对话里对同一工具和目标的授权仍然保留。
 
 ## 检查 {#checks}
 

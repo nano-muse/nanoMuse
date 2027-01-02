@@ -1025,7 +1025,7 @@ function PermissionsView({ open }: { open: boolean }) {
 
   const revoke = async (g: Grant) => {
     try {
-      await api.revokeGrant(g.key);
+      await api.revokeGrant(g.key, g.row_id);
       await reload();
       toast(t("Revoked: {subject}", { subject: grantSubject(g.tool, g.target) }));
     } catch (e) {
@@ -1117,7 +1117,7 @@ function GrantList({ grants, onRevoke }: { grants: Grant[]; onRevoke: (g: Grant)
             </div>
             <ul className="space-y-1.5">
               {group.rows.map((g) => (
-                <li key={JSON.stringify([g.key, g.conversation_id ?? "", g.scope])} className="flex items-center gap-2.5 rounded-2xl bg-surface-2/60 px-3 py-2">
+                <li key={g.row_id} className="flex items-center gap-2.5 rounded-2xl bg-surface-2/60 px-3 py-2">
                   <span className="text-accent">{toolIcon(g.tool, 15)}</span>
                   <div className="min-w-0 flex-1">
                     <div className="text-[13.5px] font-medium truncate">{grantSubject(g.tool, g.target)}</div>

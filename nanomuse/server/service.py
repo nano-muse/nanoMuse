@@ -1939,8 +1939,8 @@ class MuseService:
         self.app.sentinel.forget_approvals()
         self.bus.publish({"kind": "approvals_reset"})
 
-    def revoke_grant(self, key: str) -> bool:
-        ok = self.app.sentinel.revoke(key)
+    def revoke_grant(self, key: str, *, row_id: str | None = None) -> bool:
+        ok = self.app.sentinel.revoke(key, row_id=row_id)
         if ok:
             self.bus.publish({"kind": "approvals_reset"})
         return ok

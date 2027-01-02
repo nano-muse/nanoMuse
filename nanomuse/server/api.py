@@ -6,7 +6,7 @@
     POST /api/threads/{id}/send {text}   queue a message (non-blocking)
     POST /api/approvals/{id} {approved, scope, reason}
     DELETE /api/approvals                 forget every granted permission
-    DELETE /api/approvals/grants/{key}    revoke one (key = "tool" or "tool:target")
+    DELETE /api/approvals/grants/{key}    revoke a listed row (?row_id=...) or all grants for a key
     GET  /api/goals  POST /api/goals  GET|PATCH|DELETE /api/goals/{id}  POST /api/goals/{id}/advance|steps|check-in
     POST /api/goals/{id}/proposal/accept  DELETE /api/goals/{id}/proposal   the agent's plan change
     GET  /api/memory  GET /api/memory/page  POST /api/memory  DELETE /api/memory/{id}
@@ -785,8 +785,8 @@ def create_app(settings: Settings, service: MuseService | None = None) -> FastAP
         return {"ok": True}
 
     @app.delete("/api/approvals/grants/{key:path}", dependencies=dep)
-    async def revoke_grant(key: str) -> dict[str, Any]:
-        if not svc.revoke_grant(key):
+    async def revoke_grant(key: str, row_id: str | None = None) -> dict[str, Any]:
+        if not svc.revoke_grant(key, row_id=row_id):
             raise HTTPException(404, "no such permission")
         return {"ok": True}
 

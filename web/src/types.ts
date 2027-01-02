@@ -98,6 +98,7 @@ export type GrantScope = "once" | "conversation" | "session" | "24h" | "always";
 
 export interface Grant {
   key: string;
+  row_id: string;
   tool: string;
   target: string | null;
   scope: GrantScope;

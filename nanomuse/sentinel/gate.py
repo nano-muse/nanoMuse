@@ -305,8 +305,8 @@ class Sentinel:
     def forget_approvals(self) -> None:
         self.grants.clear()
 
-    def revoke(self, key: str) -> bool:
-        return self.grants.revoke(key)
+    def revoke(self, key: str, *, row_id: str | None = None) -> bool:
+        return self.grants.revoke(key, row_id=row_id)
 
     def active_grants(self) -> list[Grant]:
         ctx = _current_task.get()

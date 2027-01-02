@@ -272,6 +272,8 @@ shape it does not know is shown as it came.
 of the tool they cover, the gravest first: sensitive, moderate, safe (the
 class comes from `GET /api/state` → `settings.tools`); each row says the tool,
 how long the grant lasts and when it was given, and can be revoked on its own.
+Revoking a paused permission leaves other permissions for the same tool and
+target in place, including those you gave in other chats.
 
 ## Checks
 

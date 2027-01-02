@@ -18,7 +18,7 @@ All notable changes to nanoMuse. The format follows [Keep a Changelog](https://k
 - Kept screenshot captions and other runtime prompts with their original exchange when trimming long chats, including reopened chats. For #1228.
 - Added optional difficulty scoring to the Python runtime. By default, enabling scoring only records the result. Active mode can switch to a stronger model on the selected provider for one task. For #922 and #930.
 - Added optional signing for the Python audit log. `nanomuse audit --verify` checks existing signed entries even when signing is off and reports damaged lines without stopping. For #927.
-- Paused saved permissions when the approval policy changes. Older permissions need to be granted again after upgrading the Python runtime. Paused entries remain visible and revocable. For #929.
+- Paused saved permissions when the approval policy changes. Older permissions need to be granted again after upgrading the Python runtime. The web app can revoke a paused permission without removing a newer grant for the same tool in another chat. For #929.
 - Added an optional local ledger of estimated model costs. The Python runtime can refuse new tasks once recorded spending reaches a monthly budget. For #920.
 - Added optional Python subtask records and per-role execution limits. Subtasks can use the model key saved in the vault. Cancelled or interrupted work is no longer reported as complete, and restarting a server leaves other servers’ live tasks alone. For #923, #924 and #925.
 - Fixed *Tidy up* dropping a memory after you confirmed it by adding the same text. The entry keeps its category and dates and now counts as yours. For #1204.

@@ -278,8 +278,8 @@ export const api = {
   decide: (id: string, approved: boolean, scope = "once", reason = "") =>
     request<{ ok: boolean }>(`/api/approvals/${id}`, json({ approved, scope, reason })),
   resetApprovals: () => request<{ ok: boolean }>("/api/approvals", { method: "DELETE" }),
-  revokeGrant: (key: string) =>
-    request<{ ok: boolean }>(`/api/approvals/grants/${encodeURIComponent(key)}`, { method: "DELETE" }),
+  revokeGrant: (key: string, rowId: string) =>
+    request<{ ok: boolean }>(`/api/approvals/grants/${encodeURIComponent(key)}?row_id=${encodeURIComponent(rowId)}`, { method: "DELETE" }),
   goals: () => request<Goal[]>("/api/goals"),
   createGoal: (body: { title: string; description?: string; steps?: string[]; category?: string; due?: string; check_in?: string }) =>
     request<Goal>("/api/goals", json(body)),
