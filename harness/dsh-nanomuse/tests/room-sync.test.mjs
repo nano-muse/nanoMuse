@@ -26,7 +26,10 @@ function fixture(t) {
         Object.assign(data.feed, { enabled: body.enabled, epoch: data.feed.epoch + 1, cursor: data.feed.cursor + 1, entries: [] })
         return structuredClone(data.feed)
       }
-      if (path === 'goals') data.goals.goals = body.goals.map(g => shared(g))
+      if (path === 'goals') {
+        if (body.cursor !== data.goals.cursor) throw new RelayError(409, 'sync_reset', 'Stale goal list')
+        data.goals.goals = body.goals.map(g => shared(g))
+      }
       if (path === 'goals/decision') {
         const row = data.goals.goals.find(g => g.id === body.id && g.device === body.owner)
         if (row.seq !== body.seq) throw new RelayError(409, 'proposal_changed', 'Changed')
@@ -38,8 +41,9 @@ function fixture(t) {
     },
   }
   const f = { data, auth, requests, current: auth, writes: () => requests.filter(req => req.method !== 'GET') }
-  const ctx = { reflect: { provide() {} }, logger: { warn() {} }, nanomuseCloud: {
-    roomOwner: () => f.current?.key, roomAccess: () => f.current, isClearedSession: () => false,
+  const ctx = { reflect: { provide() {} }, logger: { warn() {}, info() {} }, nanomuseCloud: {
+    profile: { current: () => ({ name: 'Assistant' }) },
+    roomOwner: sid => f.owners?.get(sid) ?? f.current?.key, roomAccess: () => f.current, isClearedSession: () => false,
   } }
   const rooms = new Rooms(ctx)
   rooms.store.lang = 'en'
@@ -91,7 +95,87 @@ test('Feed shares only newly consented text, attaches its conversation id, then 
   await f.drain()
   assert.deepEqual(f.writes().slice(2).map(req => req.body.entries), [[{ device: 'desk', id: post.id, deleted: true }]])
   await f.toggle('feed', false)
+  await f.drain()
+  assert.equal(f.data.feed.enabled, false)
   assert.equal(f.rooms.store.feed.posts.some(p => p.title === 'Before'), true)
+})
+
+test('Only the finished post leaves a Feed batch, not its job, chat, reading context or suggested follow-up', async t => {
+  const f = fixture(t)
+  f.data.feed.enabled = true
+  f.rooms.store.feed.instructions = 'Private reading preferences'
+  f.rooms.store.goals = [goal(), { ...goal(), roomOwner: other, id: 'hidden', title: 'Unrelated plan' }]
+  f.rooms.store.feed.posts = [{ id: 'draft', title: 'Draft', body: 'Prepared', preparation: {}, liked: true }]
+  await f.connect()
+  f.rooms.run = async (_title, prompt) => {
+    assert.match(prompt, /Private reading preferences/)
+    assert.match(prompt, /Reading/)
+    assert.doesNotMatch(prompt, /Unrelated plan|Draft/)
+    return 'Private chat.\n```json\n[{"title":"Book","body":"Public review","prompt":"Private follow-up"}]\n```'
+  }
+  await f.rooms.refreshFeed()
+  await f.drain()
+  const [post] = f.rooms.localPosts
+  assert.equal(post.prompt, 'Private follow-up')
+  assert.deepEqual(f.writes().map(req => req.body), [{ epoch: 1, entries: [{
+    id: post.id, kind: 'post', title: 'Book', text: 'Public review', quiet: false, created_at: Math.floor(post.at / 1000),
+  }] }])
+})
+
+test('An offline Feed stop survives an unsuccessful retry and a restart without publishing more posts', async t => {
+  const f = fixture(t)
+  await disk(t, f)
+  Object.assign(f.data.feed, { enabled: true, entries: [entry('phone')] })
+  await f.connect()
+  const request = f.auth.request
+  f.auth.request = async () => { throw new Error('offline') }
+  await f.rooms.addPost({ title: 'Not sent', body: 'Already queued' })
+  await f.toggle('feed', false)
+  await f.drain()
+  assert.equal(f.sync.view().feed.on, false)
+  assert.equal(f.sync.view().feed.pending, true)
+  assert.deepEqual(f.sync.rows('feed', { scope: f.sync.view().scope }), [])
+  const attempts = []
+  f.auth.request = async req => {
+    if (req.method === 'GET') return request(req)
+    attempts.push(req.body)
+    throw new RelayError(503, 'sync_paused', 'Unavailable')
+  }
+  const post = await f.rooms.addPost({ title: 'After stop', body: 'Keep here' })
+  await f.drain()
+  assert.equal(post.origin.epoch, undefined)
+  assert.deepEqual(attempts, [{ enabled: false }])
+  await assert.rejects(f.toggle('feed', true), { status: 409 })
+  f.sync.stop()
+  f.rooms.store = await f.rooms.read()
+  f.auth.request = request
+  await f.connect()
+  assert.deepEqual(f.writes().map(req => req.body), [{ enabled: false }])
+  assert.equal(f.sync.view().feed.pending, false)
+  assert.equal(f.sync.view().feed.on, false)
+  assert.equal(f.rooms.localPosts.length, 2)
+})
+
+test('Stopping Feed during a refresh prevents the pending upload and respects a newer epoch', async t => {
+  const f = fixture(t)
+  f.data.feed.enabled = true
+  await f.connect()
+  const request = f.auth.request, started = Promise.withResolvers(), response = Promise.withResolvers()
+  f.auth.request = async req => {
+    if (req.method !== 'GET') return request(req)
+    started.resolve()
+    return response.promise
+  }
+  await f.rooms.addPost({ title: 'During refresh', body: 'Keep here' })
+  await started.promise
+  await f.toggle('feed', false)
+  f.auth.request = request
+  Object.assign(f.data.feed, { epoch: 3, cursor: 3 })
+  response.resolve(f.data.feed)
+  await f.drain()
+  assert.equal(f.writes().length, 0)
+  assert.equal(f.sync.view().feed.epoch, 3)
+  assert.equal(f.sync.view().feed.pending, false)
 })
 
 test('Feed distinguishes device ids, durably hides offline deletions and replays them only to the original account', async t => {
@@ -166,6 +250,44 @@ test('Old relays and account-mismatched snapshots stay local, late responses can
   assert.equal(f.writes().length, 0)
 })
 
+test('A second account cannot adopt the previous account’s goals or its unbound legacy sessions', async t => {
+  const f = fixture(t)
+  f.owners = new Map([['home', key], ['old-chat', key], ['second-chat', other]])
+  f.rooms.store.goals = [goal(), { ...goal(), id: 'legacy', sessionId: 'old-chat', roomOwner: undefined }]
+  await f.connect()
+  await f.rooms.updateGoal('book', { proposal: { reason: 'New edition', steps: ['Borrow'] } })
+  await f.drain()
+  const { scope } = f.sync.view()
+  f.current = { ...f.auth, key: other, generation: '2:1', accountId: 'second' }
+  f.data.feed.account_id = f.data.goals.account_id = 'second'
+  f.rooms.store.goals.push({ ...goal(), roomOwner: other, id: 'garden', title: 'Gardening', sessionId: 'second-chat' })
+  await f.connect()
+  assert.deepEqual(f.rooms.goals.map(g => g.id), ['garden'])
+  await assert.rejects(f.sync.toggle({ scope, channel: 'goals', epoch: 1, enabled: true }), { status: 409 })
+  await f.toggle('goals', true)
+  assert.deepEqual(f.writes().map(req => req.body.goals.map(g => g.id)), [['garden']])
+  assert.equal(f.rooms.store.goals[1].roomOwner, undefined)
+})
+
+test('Accepting a revision keeps the goal paused and only the public plan fields leave the desktop', async t => {
+  const f = fixture(t)
+  f.rooms.store.goals = [{ ...goal(), status: 'paused' }]
+  await f.connect()
+  await f.rooms.updateGoal('book', { proposal: { reason: 'New edition', steps: ['Borrow'] } })
+  f.rooms.goals[0].proposal.localNotes = 'Private'
+  await f.drain()
+  await f.toggle('goals', true)
+  const row = f.data.goals.goals[0]
+  assert.equal(row.proposal.localNotes, undefined)
+  Object.assign(f.data.goals, { goals: [{ ...row, decision: 'accept', seq: 3 }], cursor: 3 })
+  f.sync.kick('goals')
+  await f.drain()
+  assert.deepEqual(f.rooms.goals[0].steps, ['Borrow'])
+  assert.equal(f.rooms.goals[0].status, 'paused')
+  assert.equal(f.data.goals.goals[0].status, 'paused')
+  assert.equal(f.rooms.store.feed.posts.length, 0)
+})
+
 for (const decision of ['accept', 'reject']) test(`A phone can ${decision} only an unchanged plan on its source, once`, async t => {
   const f = fixture(t)
   f.rooms.store.goals = [goal(), { ...goal(), roomOwner: other, id: 'private' }]
@@ -214,6 +336,28 @@ test('A decision on an older plan is not applied after edits or relayed onto the
   await f.drain()
   assert.equal(f.sync.view().goals.on, false)
   assert.equal(f.writes().length, 2)
+})
+
+test('A concurrent goal change rejects the old snapshot, then a stop rechecks the cursor before clearing', async t => {
+  const f = fixture(t)
+  f.rooms.store.goals = [goal()]
+  await f.connect()
+  const request = f.auth.request
+  f.auth.request = async req => {
+    if (req.method === 'PUT') {
+      f.auth.request = request
+      f.data.goals.cursor = 3
+    }
+    return request(req)
+  }
+  await assert.rejects(f.toggle('goals', true), { status: 409 })
+  assert.deepEqual(f.writes().map(req => req.body.cursor), [1])
+  assert.deepEqual(f.data.goals.goals, [])
+  await f.toggle('goals', false)
+  await f.drain()
+  assert.deepEqual(f.writes().slice(1).map(req => req.body), [{ epoch: 1, cursor: 3, goals: [] }])
+  assert.equal(f.data.goals.cursor, 4)
+  assert.equal(f.sync.view().goals.pending, false)
 })
 
 test('A shared goal never enters local reminders or schedules, a stale decision refreshes without a retry', async t => {
@@ -278,7 +422,7 @@ test('Turning sharing off offline persists across a restart and never publishes 
   f.auth.request = request
   f.rooms.store = await f.rooms.read()
   await f.connect()
-  assert.deepEqual(f.writes().slice(1).map(req => req.body), [{ epoch: 1, goals: [] }])
+  assert.deepEqual(f.writes().slice(1).map(req => req.body), [{ epoch: 1, cursor: 2, goals: [] }])
   assert.equal(f.sync.view().goals.pending, false)
   assert.equal(f.rooms.goals[0].title, 'No longer shared')
 })

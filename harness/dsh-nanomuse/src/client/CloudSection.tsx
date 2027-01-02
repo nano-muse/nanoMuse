@@ -101,7 +101,7 @@ export function SyncControls({ t }: { t: Translate }): ReactNode {
     return h('div', { style: { marginTop: 8 } },
       h('div', { style: { ...row, justifyContent: 'space-between' } },
         h('span', null, label),
-        h(Switch, { checked: info.on, onChange: flip, disabled: busy || (channel === 'goals' && info.pending), label })),
+        h(Switch, { checked: info.on, onChange: flip, disabled: busy || (!info.on && info.pending), label })),
       h('div', { style: muted }, t(channel === 'feed' ? 'syncFeedWhy' : 'syncGoalsWhy')),
       info.pending ? h('div', { style: muted, role: 'status' }, t('roomDeletePending')) : null)
   }

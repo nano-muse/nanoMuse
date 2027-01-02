@@ -632,6 +632,7 @@ export default class NanomuseRooms extends Service {
   private readonly sharing = new RoomSync({
     access: () => this.ctx.nanomuseCloud.roomAccess?.(),
     local: () => this.store,
+    goals: () => this.goals,
     complete: () => this.completeGoalStore,
     save: () => this.save(true, true),
     changed: () => this.broadcast(),
@@ -1303,8 +1304,9 @@ export default class NanomuseRooms extends Service {
 
   /** The goals, for the agent's prompt context. */
   get goals(): Goal[] {
-    const owner = this.ctx.nanomuseCloud.roomOwner?.()
-    return this.store.goals.filter(goal => (!goal.roomOwner || goal.roomOwner === owner) && !this.ctx.nanomuseCloud.isClearedSession(goal.sessionId))
+    const cloud = this.ctx.nanomuseCloud, owner = cloud.roomOwner?.()
+    return this.store.goals.filter(goal => (!goal.roomOwner || goal.roomOwner === owner) && !cloud.isClearedSession(goal.sessionId) &&
+      (!owner || cloud.roomOwner(goal.sessionId) === owner))
   }
 
   private get localPosts(): FeedPost[] {
@@ -2921,7 +2923,7 @@ You planned this for today. Would you like help preparing the next step?`
   /** Something to write from: instructions, a goal, or a profile the person shaped. */
   private known(): boolean {
     const profile = this.ctx.nanomuseCloud.profile.current()
-    return Boolean(this.store.feed.instructions || this.store.goals.length || profile.description || Object.values(this.store.ideas.marks).some((m) => m.started))
+    return Boolean(this.store.feed.instructions || this.goals.length || profile.description || Object.values(this.store.ideas.marks).some((m) => m.started))
   }
 
   // ---- prompts ---------------------------------------------------------------------------

@@ -101,7 +101,7 @@ Sign in to the same account on each device and turn on **Settings → Data contr
 
 In **Goals → Goals on other devices**, open a goal to compare its current steps with the proposed plan. Choose **Accept new plan** or **Keep current plan**. The original device applies your decision when it next syncs, only if the plan and proposal still match. This does not start a task or grant tool permissions.
 
-**Delete on all devices** removes a shared Feed entry, including the original. An offline deletion waits for the connection to return. Deleting a synced chat also removes entries linked to it. Turning off Feed sharing removes only the shared copies. Turning off goal sharing removes this computer’s shared plans. Turning off conversation sync or deleting synced data clears both sets of shared copies and pending decisions. Local originals stay on their devices.
+**Delete on all devices** removes a shared Feed entry, including the original. An offline deletion waits for the connection to return. Deleting a synced chat also removes entries linked to it. Turning off Feed sharing removes only the shared copies. Turning off goal sharing removes this computer’s shared plans. If you turn either switch off while offline, this computer stops sharing immediately and requests removal when it reconnects. Turning off conversation sync or deleting synced data clears both sets of shared copies and pending decisions. Local originals stay on their devices.
 
 ## Updating on Windows
 

@@ -38,12 +38,13 @@ export interface SharedPost extends Origin { title: string; text: string; create
 type FeedRow = SharedPost | (Origin & { deleted: true })
 type DeletePost = { device: string; id: string; deleted: true }
 export interface RoomLedger {
-  feed?: { epoch: number; enabled: boolean; deletes: DeletePost[] }
+  feed?: { epoch: number; enabled: boolean; deletes: DeletePost[]; stopping?: boolean }
   goals?: { epoch: number; sharing: boolean; stopping?: boolean }
 }
 interface Host {
   access(): RoomAccess | undefined
-  local(): { sharing?: Record<string, RoomLedger>; feed: { posts: FeedPost[] }; goals: Goal[] }
+  local(): { sharing?: Record<string, RoomLedger>; feed: { posts: FeedPost[] } }
+  goals(): Goal[]
   /** An unreadable store is never an empty replacement snapshot. */
   complete(): boolean
   save(): Promise<void>
@@ -84,8 +85,10 @@ export function roomLedgers(value: unknown, completeGoals: boolean): Record<stri
     if (!/^[a-f0-9]{64}$/.test(key) || !object(raw)) continue
     const ledger: RoomLedger = {}, { feed, goals } = raw
     if (object(feed) && integer(feed.epoch) && typeof feed.enabled === 'boolean' && Array.isArray(feed.deletes) &&
+        (feed.stopping === undefined || typeof feed.stopping === 'boolean') &&
         feed.deletes.every(row => object(row) && id(row.device) && id(row.id) && row.deleted === true)) {
-      ledger.feed = { epoch: feed.epoch, enabled: feed.enabled, deletes: feed.deletes.map(({ device, id }) => ({ device, id, deleted: true })) }
+      ledger.feed = { epoch: feed.epoch, enabled: feed.enabled, stopping: feed.stopping === true,
+        deletes: feed.deletes.map(({ device, id }) => ({ device, id, deleted: true })) }
     }
     if (completeGoals && object(goals) && integer(goals.epoch) && typeof goals.sharing === 'boolean' &&
         (goals.stopping === undefined || typeof goals.stopping === 'boolean') && !(goals.sharing && goals.stopping)) {
@@ -120,8 +123,9 @@ function validSnapshot(value: unknown, path: Channel): value is FeedSnapshot | G
     if (keys.has(key)) return false
     keys.add(key)
     if (path === 'goals') return (row.decision === '' || row.decision === 'accept' || row.decision === 'reject') && validGoal(row)
-    return row.deleted === true || (row.deleted === false && typeof row.title === 'string' && typeof row.text === 'string' &&
-      integer(row.created_at) && row.created_at < 253402300800 && typeof row.quiet === 'boolean')
+    return row.deleted === true || (row.deleted === false && (row.kind === 'post' || row.kind === 'background') &&
+      typeof row.title === 'string' && typeof row.text === 'string' && !!row.text.trim() &&
+      integer(row.created_at) && row.created_at > 0 && row.created_at < 253402300800 && typeof row.quiet === 'boolean')
   })
 }
 function toPlan(goal: Goal): GoalPlan {
@@ -129,7 +133,7 @@ function toPlan(goal: Goal): GoalPlan {
   const plan = {
     id: goal.id, title: goal.title, status,
     steps: goal.steps.map(title => ({ title, status: status === 'done' ? 'done' : 'pending' })),
-    proposal: proposal(goal.proposal) ? goal.proposal : null,
+    proposal: proposal(goal.proposal) ? { id: goal.proposal.id, reason: goal.proposal.reason, steps: [...goal.proposal.steps] } : null,
   }
   if (!validGoal(plan)) return invalid()
   return plan
@@ -201,7 +205,8 @@ export class RoomSync {
     if (!s || !this.current(s)) return
     return {
       scope: s.scope,
-      ...(s.feed ? { feed: { epoch: s.feed.epoch, on: s.feed.enabled, rev: s.rev.feed, pending: Boolean(s.ledger.feed?.deletes.length) } } : {}),
+      ...(s.feed ? { feed: { epoch: s.feed.epoch, on: s.feed.enabled && !s.ledger.feed?.stopping, rev: s.rev.feed,
+        pending: Boolean(s.ledger.feed?.stopping || s.ledger.feed?.deletes.length) } } : {}),
       ...(s.goals?.enabled ? { goals: { epoch: s.goals.epoch, on: s.ledger.goals?.sharing === true, rev: s.rev.goals, pending: !!s.ledger.goals?.stopping, count: s.goals.goals.length } } : {}),
     }
   }
@@ -209,14 +214,15 @@ export class RoomSync {
     const s = this.scoped(body)
     if (channel === 'goals') return s.goals?.enabled ? s.goals.goals.filter(row => row.device !== s.auth.device) : []
     const hidden = new Set(s.ledger.feed?.deletes.map(row => `${row.device}/${row.id}`))
-    return s.feed?.enabled ? s.feed.entries.filter((row): row is SharedPost =>
+    return s.feed?.enabled && !s.ledger.feed?.stopping ? s.feed.entries.filter((row): row is SharedPost =>
       !row.deleted && row.device !== s.auth.device && !hidden.has(`${row.device}/${row.id}`)) : []
   }
 
   /** Attach consent at creation. Posts without a matching marker never backfill. */
   stamp(): number | undefined {
     const s = this.session
-    return s && this.current(s) && !s.unsupported.has('feed') && s.ledger.feed?.enabled ? s.ledger.feed.epoch : undefined
+    return s && this.current(s) && !s.unsupported.has('feed') && s.ledger.feed?.enabled && !s.ledger.feed.stopping
+      ? s.ledger.feed.epoch : undefined
   }
   /** Called before the host's own atomic removal, including a cleared source chat. */
   deleting(post: FeedPost): void {
@@ -230,7 +236,7 @@ export class RoomSync {
   async remove(body: Record<string, unknown>): Promise<void> {
     const s = this.scoped(body), feed = s.ledger.feed
     const row = s.feed?.entries.find(r => r.id === body.id && r.device === body.device && !r.deleted)
-    if (!row || row.device === s.auth.device || !feed?.enabled || feed.epoch !== body.epoch) return changed()
+    if (!row || row.device === s.auth.device || !feed?.enabled || feed.stopping || feed.epoch !== body.epoch) return changed()
     if (!feed.deletes.some(d => d.device === row.device && d.id === row.id)) {
       const removal = { device: row.device, id: row.id, deleted: true as const }
       feed.deletes.push(removal)
@@ -328,6 +334,12 @@ export class RoomSync {
     this.check(s)
     const ledger = s.ledger.feed
     if (!s.feed?.enabled || !ledger?.enabled || ledger.epoch !== s.feed.epoch) return
+    if (ledger.stopping) {
+      const data = await this.exchange(s, { path: 'feed', method: 'PUT', body: { enabled: false } })
+      this.check(s)
+      await this.receive(s, 'feed', data)
+      return
+    }
     const { epoch } = ledger
     const deletes = ledger.deletes.slice()
     const posts = this.host.local().feed.posts.filter(p => p.origin?.owner === s.auth.key && p.origin.epoch === epoch &&
@@ -340,6 +352,7 @@ export class RoomSync {
         created_at: Math.floor(post.at / 1000), quiet: false, ...(cid ? { cid } : {}) })
     }
     for (let from = 0; from < entries.length; from += 100) {
+      if (ledger !== s.ledger.feed) return
       const ack = await this.exchange(s, { path: 'feed', method: 'POST', body: { epoch, entries: entries.slice(from, from + 100) } })
       if (typeof ack.changed !== 'boolean') return invalid()
     }
@@ -354,7 +367,7 @@ export class RoomSync {
 
   private plans(s: Session): Goal[] {
     if (!this.host.complete()) return invalid()
-    const local = this.host.local().goals.filter(g => g.roomOwner === s.auth.key)
+    const local = this.host.goals().filter(g => g.roomOwner === s.auth.key)
     if (local.length > 200 || new Set(local.map(g => g.id)).size !== local.length) return invalid()
     return local
   }
@@ -367,22 +380,24 @@ export class RoomSync {
       for (const remote of ours.values()) {
         if (!remote.decision || !remote.proposal) continue
         this.check(s)
+        if (ledger !== s.ledger.goals) return
         const goal = this.plans(s).find(g => g.id === remote.id)
         // Apply only the proposal from this machine. Never put remote text into a local plan.
         if (goal?.proposal && samePlan(toPlan(goal), remote)) await this.host.resolve(goal, remote.decision)
       }
     }
     this.check(s)
+    if (ledger !== s.ledger.goals) return
     const goals = ledger.sharing ? this.plans(s).map(toPlan) : []
     if (!ledger.stopping && goals.length === ours.size && goals.every(plan => {
       const row = ours.get(plan.id)
       return row && samePlan(plan, row)
     })) return
-    const ack = await this.exchange(s, { method: 'PUT', path: 'goals', body: { epoch: ledger.epoch, goals } })
+    const ack = await this.exchange(s, { method: 'PUT', path: 'goals', body: { epoch: ledger.epoch, cursor: s.goals.cursor, goals } })
     if (typeof ack.changed !== 'boolean') return invalid()
     await this.pull(s, 'goals')
     this.check(s)
-    if (ledger.stopping && ledger === s.ledger.goals) {
+    if (ledger.stopping && ledger === s.ledger.goals && !s.goals.goals.some(g => g.device === s.auth.device)) {
       delete ledger.stopping
       await this.host.save()
     }
@@ -391,20 +406,29 @@ export class RoomSync {
   async toggle(body: Record<string, unknown>): Promise<void> {
     const s = this.scoped(body)
     const { channel, enabled, epoch } = body
-    if ((channel !== 'feed' && channel !== 'goals') || typeof enabled !== 'boolean') return changed()
-    return this.queue(s, channel, async () => {
-      // Revoking permission here does not require the network. Keep retrying the
-      // empty replacement on reconnect, without making any further plan uploads.
-      if (channel === 'goals' && !enabled) {
-        if (!s.goals?.enabled || epoch !== s.goals.epoch || !s.ledger.goals?.sharing) return changed()
-        s.ledger.goals = { epoch: s.goals.epoch, sharing: false, stopping: true }
-        await this.host.save()
-        this.kick('goals')
-        return
+    if ((channel !== 'feed' && channel !== 'goals') || typeof enabled !== 'boolean' || s.ledger[channel]?.stopping) return changed()
+    // Stop immediately, even with a refresh in flight. On reconnect the next
+    // fresh snapshot either confirms the old epoch or supersedes the request.
+    if (!enabled) {
+      const current = s[channel]
+      if (!current?.enabled || current.epoch !== epoch) return changed()
+      if (channel === 'feed') {
+        if (!s.ledger.feed?.enabled) return changed()
+        s.ledger.feed = { ...s.ledger.feed, stopping: true }
+      } else {
+        if (!s.ledger.goals?.sharing) return changed()
+        s.ledger.goals = { epoch, sharing: false, stopping: true }
       }
+      s.rev[channel]++
+      try { await this.host.save() } finally {
+        if (this.current(s)) this.kick(channel)
+      }
+      return
+    }
+    return this.queue(s, channel, async () => {
       await this.pull(s, channel)
       this.check(s)
-      if (!s[channel] || s[channel].epoch !== epoch) return changed()
+      if (!s[channel] || s[channel].epoch !== epoch || s.ledger[channel]?.stopping) return changed()
       if (channel === 'feed') {
         const data = await this.exchange(s, { path: 'feed', method: 'PUT', body: { enabled } })
         this.check(s)
@@ -412,9 +436,9 @@ export class RoomSync {
         return
       }
       const ledger = s.ledger.goals
-      if (!ledger || !s.goals?.enabled || ledger.stopping) return changed()
+      if (!ledger || !s.goals?.enabled) return changed()
       if (!this.host.complete()) return invalid()
-      for (const goal of this.host.local().goals) goal.roomOwner ||= s.auth.key
+      for (const goal of this.host.goals()) goal.roomOwner ||= s.auth.key
       this.plans(s).forEach(toPlan)
       s.ledger.goals = { epoch: ledger.epoch, sharing: true }
       try { await this.host.save() } catch (error) {
